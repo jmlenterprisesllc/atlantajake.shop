@@ -138,7 +138,7 @@ export function restoreBatchStatus(item){
  delete draft.previousBatchStatus;return draft;
 }
 export function description(item){const a=item.analysis;if(!a)return '';return [a.title,a.body,(a.sizeVerified===true&&!a.tagMissing?'Tagged size: ':'Size: ')+a.size,'Shipping: FREE','Please message us for the exact measurements.','Open to offers!','~AtlantaJake',a.hashtags.map(x=>'#'+x.replace(/^#/, '')).join(' '),item.sku].join('\n\n');}
-export function exportErrors(item,tax){const a=item.analysis;const e=[];if(excludedFromBatch(item))e.push('Skipped or sold items cannot be approved or exported');if(!a)return [...e,'Analysis required'];if(!item.photos?.length)e.push('Photos missing');if(item.photos?.some(p=>!p.url?.startsWith('https://')))e.push('Upload photos before export');const d=item.description||description(item);if(!a.title?.trim())e.push('Title required');if((d.match(/#[\w]+/g)||[]).length>5)e.push('Use no more than five hashtags for export');if(d.length>1000)e.push('Description exceeds 1,000 characters');if(!Number.isFinite(Number(item.price))||Number(item.price)<=0)e.push('Price required');for(const [k,list] of [['brand','brands'],['category','categories'],['color','colors'],['age','ages'],['style1','styles'],['style2','styles']])if(!(['age','style1','style2'].includes(k)&&a[k]==='')&&!tax[list].includes(a[k]))e.push('Select valid '+k);if(!['S','M','L','XL','XXL','XS','XXS','3XL','4XL','One size'].includes(a.size))e.push('Check export size against the Depop template; keep the original numeric or designer size in the description and do not guess a conversion');for(const [k,list] of [['color2','colors'],['source1','sources'],['style3','styles']])if(a[k]!==undefined&&a[k]!==''&&!tax[list].includes(a[k]))e.push('Select valid '+k);if(!tax.conditions.includes(item.condition))e.push('Condition required');return e;}
+export function exportErrors(item,tax){const a=item.analysis;const e=[];if(excludedFromBatch(item))e.push('Skipped or sold items cannot be approved or exported');if(!a)return [...e,'Analysis required'];if(!item.photos?.length)e.push('Photos missing');if(item.photos?.some(p=>!p.url?.startsWith('https://')))e.push('Upload photos before export');const d=item.description||description(item);if(!a.title?.trim())e.push('Title required');if((d.match(/#[\w]+/g)||[]).length>5)e.push('Use no more than five hashtags for export');if(d.length>1000)e.push('Description exceeds 1,000 characters');if(!Number.isFinite(Number(item.price))||Number(item.price)<=0)e.push('Price required');for(const [k,list] of [['brand','brands'],['category','categories'],['color','colors'],['age','ages'],['style1','styles'],['style2','styles']])if(!(['age','style1','style2'].includes(k)&&a[k]==='')&&!tax[list].includes(a[k]))e.push('Select valid '+k);if(!['S','M','L','XL','XXL','XS','XXS','3XL','4XL','One size'].includes(a.size))e.push('Check export size against the Depop template; keep the original numeric or designer size in the description and do not guess a conversion');for(const [k,list] of [['color2','colors'],['style3','styles']])if(a[k]!==undefined&&a[k]!==''&&!tax[list].includes(a[k]))e.push('Select valid '+k);const sources=listingSources(item);for(const [field,value] of Object.entries(sources))if(value&&!tax.sources.includes(value))e.push('Select valid '+field);if(!tax.conditions.includes(item.condition))e.push('Condition required');return e;}
 export function copyStyleSuggestions(copy){
  const notes=[];
  if(/\b(?:standout|statement piece|eye catching|head turning|must have|timeless appeal|souvenir style look|(?:brings?|gives? off|adds?)\s+(?:\w+\s+){0,2}energy|\w+ vibes)\b/i.test(copy))notes.push('Consider replacing promotional filler with specific garment details.');
@@ -160,8 +160,38 @@ export function photoPreviewURL(photo,origin){
  if(/^AJ\d+\/[a-f0-9]{64}\.jpg$/.test(photo.key||''))return new URL('/photos/'+photo.key,origin).href;
  return photo.url;
 }
-export function exportAttributes(a){return {color2:a.color2??'Multi (multi)',source1:a.source1??'Vintage (vintage)',style3:a.style3??'Y2K (y2_k)'};}
-export function listingRow(item,tax,photoOrigin){const a=item.analysis,copy=item.description||description(item),exportDescription=copy.replace(/^[^\r\n]*/,formatTitle(copy.split(/\r?\n/)[0]));return Object.fromEntries(tax.headers.map(h=>[h,({'Description':exportDescription,'Category':a.category,'Price':item.price,'Brand':a.brand,'Condition':item.condition,'Size':a.size,'Color 1':a.color,'Color 2':exportAttributes(a).color2,'Source 1':exportAttributes(a).source1,'Source 2':'Preloved (preloved)','Age':a.age,'Style 1':a.style1,'Style 2':a.style2,'Style 3':exportAttributes(a).style3,'Location':'Atlanta, United States','Domestic Shipping price':'0','International Shipping price':'25','SKU':item.sku,...Object.fromEntries((item.photos||[]).map((p,i)=>[i===0?'Picture Hero url':`Picture ${i+1} url`,photoDeliveryURL(p,photoOrigin)]))})[h]??'']));}
+const DESIGNER_SOURCE = 'Designer (designer)';
+const VINTAGE_SOURCE = 'Vintage (vintage)';
+const PRELOVED_SOURCE = 'Preloved (preloved)';
+
+// Recognized designer labels and aliases. The presence of a brand in the Depop list
+// alone does not make it a designer label.
+const designerLabels = new Set([
+ 'diesel', 'dieselblackgold',
+ 'jeanpaulgaultier', 'jpg', 'gaultierjeans',
+ 'commedesgarcons', 'commedesgarconsplay', 'commedesgarconsshirt', 'commedesgarconsgirl', 'cdg',
+ 'helmutlang'
+]);
+function makerKey(value){
+ return String(value ?? '').replace(/ \([^)]*\)$/, '').normalize('NFKD')
+  .toLowerCase().replace(/[^a-z0-9]/g, '');
+}
+export function listingSources(item){
+ const analysis = item.analysis;
+ const source = item.source ?? {};
+ const explicitDesigner = [source.Source, source['Source 1'], source.Category]
+  .some(value => makerKey(value) === 'designer');
+ const designer = analysis.source1 === DESIGNER_SOURCE || explicitDesigner
+  || [analysis.brand, source.Brand].some(brand => designerLabels.has(makerKey(brand)));
+ if(!designer){
+  return {source1:analysis.source1 ?? VINTAGE_SOURCE, source2:PRELOVED_SOURCE};
+ }
+ const vintage = analysis.source1 === VINTAGE_SOURCE || analysis.source2 === VINTAGE_SOURCE
+  || sellerTitleFacts(source).vintage;
+ return {source1:DESIGNER_SOURCE, source2:vintage ? VINTAGE_SOURCE : PRELOVED_SOURCE};
+}
+export function exportAttributes(a){return {color2:a.color2??'Multi (multi)',style3:a.style3??'Y2K (y2_k)'};}
+export function listingRow(item,tax,photoOrigin){const a=item.analysis,attributes=exportAttributes(a),sources=listingSources(item),copy=item.description||description(item),exportDescription=copy.replace(/^[^\r\n]*/,formatTitle(copy.split(/\r?\n/)[0]));return Object.fromEntries(tax.headers.map(h=>[h,({'Description':exportDescription,'Category':a.category,'Price':item.price,'Brand':a.brand,'Condition':item.condition,'Size':a.size,'Color 1':a.color,'Color 2':attributes.color2,'Source 1':sources.source1,'Source 2':sources.source2,'Age':a.age,'Style 1':a.style1,'Style 2':a.style2,'Style 3':attributes.style3,'Location':'Atlanta, United States','Domestic Shipping price':'0','International Shipping price':'25','SKU':item.sku,...Object.fromEntries((item.photos||[]).map((p,i)=>[i===0?'Picture Hero url':`Picture ${i+1} url`,photoDeliveryURL(p,photoOrigin)]))})[h]??'']));}
 export function exportCSV(items,tax,photoOrigin){if(!items.length||items.length>100)throw Error('Export 1–100 listings at a time.');for(const i of items){const e=exportErrors(i,tax);if(e.length||!i.approved)throw Error(i.sku+': '+(e.join('; ')||'Review and approve first'));}const records=[['Template version: 6',...Array(25).fill('')],tax.headers,tax.instructions,...items.map(i=>{const r=listingRow(i,tax,photoOrigin);return tax.headers.map(h=>r[h]);})];return records.map(r=>r.map(v=>'"'+String(v).replaceAll('"','""')+'"').join(',')).join('\r\n');}
 export function importItem(source){const price=Number(source.RRP.replace(/[^\d.]/g,''));return {sku:source.SKU,source,price:price>0?(Math.round(price*125)/100).toFixed(2):'',condition:({'A':'Used - Excellent (used_excellent)','AB':'Used - Good (used_good)','B':'Used - Fair (used_fair)'})[source.Condition]||'',photos:[],approved:false,status:'new'};}
 export function mergeInventorySource(existing,source){

@@ -78,3 +78,35 @@ test('Expired cookie prompts sign-in and retries the exact approval without losi
  assert.equal(f.records.get('AJ1028').price,'77.50');assert.equal(f.records.get('AJ1028').approved,true);assert.equal(f.writes,1);assert.equal(sku(p),'AJ1029');assert.equal(p.$('sessionPassword').value,'');
  await f.expire();const cancelled=p.$('approve').onclick();await settle();p.$('sessionCancel').click();await cancelled;assert.equal(sku(p),'AJ1029');assert.equal(f.writes,1);assert.equal(p.$('approve').disabled,false);p.dom.window.close();
 });
+
+test('Cached designer drafts show and export Designer without regenerating or changing the style',async()=>{
+ const f=fixture();
+ const diesel=f.records.get('AJ1028');
+ diesel.source.Brand='Diesel';
+ diesel.analysis.style1='Streetwear (streetwear)';
+ Object.assign(diesel,{approved:true,status:'approved'});
+ const gaultier=f.records.get('AJ1029');
+ gaultier.source.Brand='Jean Paul Gaultier';
+ gaultier.source['Item Name']='Vintage Jean Paul Gaultier crewneck';
+ gaultier.analysis.source1='Vintage (vintage)';
+ const p=await f.open();
+ try{
+  select(p);
+  const field=key=>p.w.document.querySelector('[data-field="'+key+'"]');
+  assert.equal(field('source1').value,'Designer (designer)');
+  assert.equal(field('style1').value,'Streetwear (streetwear)');
+  p.w.document.querySelector('[data-sku="AJ1029"] strong').click();
+  assert.equal(field('source1').value,'Designer (designer)');
+  await p.$('approve').onclick();
+  assert.equal(f.records.get('AJ1029').analysis.source2,'Vintage (vintage)');
+  await p.$('export').onclick();
+  const [_,headers,__,...rows]=core.parseCSV(await p.download.text());
+  const bySku=new Map(rows.map(row=>[row[headers.indexOf('SKU')],Object.fromEntries(headers.map((header,index)=>[header,row[index]]))]));
+  assert.equal(bySku.get('AJ1028')['Source 1'],'Designer (designer)');
+  assert.equal(bySku.get('AJ1028')['Source 2'],'Preloved (preloved)');
+  assert.equal(bySku.get('AJ1028')['Style 1'],'Streetwear (streetwear)');
+  assert.equal(bySku.get('AJ1029')['Source 1'],'Designer (designer)');
+  assert.equal(bySku.get('AJ1029')['Source 2'],'Vintage (vintage)');
+  assert.equal(f.records.get('AJ1030').analysis.source1,'');
+ }finally{p.dom.window.close();}
+});

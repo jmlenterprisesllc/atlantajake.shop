@@ -1,6 +1,6 @@
 import {driveReady,skuFolders,drivePhotos,photoResponse} from './drive.js';
 import {authorised,session,sessionCookie,logoutCookie,loginPage,correctPassword} from './auth.js';
-import {description,topCategories,inventoryGarment,completeGeneratedTitle,sellerTitleFacts,mergeInventorySource,excludedFromBatch} from '../public/core.js';
+import {description,topCategories,inventoryGarment,completeGeneratedTitle,sellerTitleFacts,listingSources,mergeInventorySource,excludedFromBatch} from '../public/core.js';
 import {LISTING_INSTRUCTIONS} from './listing-prompt.js';
 import {LISTING_STANDARD,listingSchema,resolveBrand} from './listing-quality.js';
 const json=(data,status=200)=>Response.json(data,{status,headers:{'Cache-Control':'no-store'}});
@@ -92,10 +92,11 @@ export default {async fetch(req,env){
  if(!result.ok)return json({error:'Image analysis failed ('+result.status+'). Check account billing/model access; retry manually.'},502);
  const response=await result.json();if(response.status==='incomplete')return json({error:'Analysis was incomplete. No draft was replaced; retry manually.'},502);const text=response.output?.flatMap(x=>x.content||[]).filter(x=>x.type==='output_text').map(x=>x.text).join('');if(!text)return json({error:'Analysis returned no listing. Review model response before retrying.'},502);
  item.analysis=JSON.parse(text);const maker=resolveBrand(item.analysis.brand,tax.brands);item.analysis.brand=maker.brand;if(maker.warning)item.analysis.flags.push(maker.warning);
- // No blanket extra colors or Y2K. Color 2 comes from the specific garment;
- // Source 1 uses explicit seller vintage notes. Older records remain unchanged.
+ // Color 2 and vintage status depend on the individual garment.
  item.analysis.color2=tax.colors.includes(item.analysis.color2)?item.analysis.color2:'';
- item.analysis.style3='';item.analysis.source1=/\bvintage\b/i.test([item.source['Item Name'],item.source['Description/Details']].filter(Boolean).join(' '))?'Vintage (vintage)':'';
+ item.analysis.style3='';
+ item.analysis.source1=sellerTitleFacts(item.source).vintage?'Vintage (vintage)':'';
+ Object.assign(item.analysis,listingSources(item));
  item.listingStandard=LISTING_STANDARD;item.analysis.title=completeGeneratedTitle(item.analysis.title,item.source);item.description=description(item);item.flags=[...item.analysis.flags];item.approved=false;item.status='review';item.usage=response.usage;
  await env.DB.prepare('UPDATE items SET data=?,updated=? WHERE sku=?').bind(JSON.stringify(item),Date.now(),sku).run();return json(item);
  } finally { await env.DB.prepare('DELETE FROM analysis_locks WHERE sku=?').bind(sku).run(); }
