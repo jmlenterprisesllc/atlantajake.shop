@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import {inventoryGarment,attributeErrors,description,exportErrors,listingRow} from '../public/core.js';
+import {inventoryGarment,attributeErrors,description,exportErrors,listingRow,exportCSV,parseCSV} from '../public/core.js';
 import {listingSchema} from '../src/listing-quality.js';
 const tax=JSON.parse(fs.readFileSync(new URL('../public/taxonomy.json',import.meta.url)));
 const hoodie=tax.categories.find(c=>c.startsWith('Men >> Tops >> Hoodies '));
@@ -29,4 +29,29 @@ test('Designer size 38 survives copy and row construction without an invented co
  assert.match(description(item),/Tagged size: 38/);
  assert.equal(listingRow(item,tax).Size,'38');
  assert.ok(exportErrors(item,tax).some(e=>/do not guess a conversion/.test(e)));
+});
+
+test('A mixed export fills waist sizes and leaves ambiguous sizes for draft review',()=>{
+ const base={sku:'AJ1013',price:'43.75',approved:true,condition:tax.conditions[0],
+  source:{Category:'Pants'},photos:[{url:'https://example.com/jeans.jpg'}],
+  analysis:{title:'Black Denim Jeans',body:'Black denim.',size:'36x32',sizeVerified:true,
+   brand:'Other (unbranded)',category:tax.categories.find(c=>c.startsWith('Men >> Bottoms >> Jeans ')),
+   color:tax.colors[0],age:'',style1:'',style2:'',hashtags:['jeans','denim','black','pants','workwear']}};
+ const designer={...base,sku:'AJ1011',approved:false,analysis:{...base.analysis,title:'Escobar Sweatpants',
+  category:tax.categories.find(c=>c.startsWith('Men >> Bottoms >> Sweatpants ')),size:'2'}};
+ const raw={sku:'AJ1027',source:{'Item Name':'Denim Jacket','Size/Shape':'M'},photos:[]};
+ assert.deepEqual(exportErrors(base,tax),[]);
+ assert.match(exportErrors(designer,tax).join(' '),/Check export size/);
+ const [,headers,,...rows]=parseCSV(exportCSV([base,designer,raw],tax,undefined,{drafts:true}));
+ const [jeans,sweatpants,jacket]=rows.map(row=>Object.fromEntries(headers.map((header,index)=>[header,row[index]])));
+ assert.equal(jeans.Size,'36"');
+ assert.match(jeans.Description,/Tagged size: 36x32/);
+ assert.equal(sweatpants.Size,'');
+ assert.match(sweatpants.Description,/Tagged size: 2/);
+ assert.equal(jacket.SKU,'AJ1027');
+ assert.match(jacket.Description,/Denim Jacket/);
+ assert.equal(jacket.Category,'');
+ for(const size of ['36','W36','36"','W36 L32']){
+  assert.equal(listingRow({...base,analysis:{...base.analysis,size}},tax).Size,'36"');
+ }
 });

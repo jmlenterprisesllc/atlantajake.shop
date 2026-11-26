@@ -57,7 +57,7 @@ test('Complete DOM review flow saves owner approval, advances, resumes after rel
  f.fail();edit(p,'price','51.25');await p.$('approve').onclick();assert.equal(sku(p),'AJ1029');assert.equal(f.records.get('AJ1029').approved,false);assert.equal(p.$('price').value,'51.25');assert.match(p.$('reviewFeedback').textContent,/Request failed/);
  await p.$('approve').onclick();assert.equal(sku(p),'AJ1030');assert.equal(f.records.get('AJ1029').price,'51.25');
  edit(p,'price','0');await p.$('approve').onclick();assert.equal(f.records.get('AJ1030').approved,true);assert.match(p.$('reviewFeedback').textContent,/Batch review complete/);
- await p.$('export').onclick();assert.match(p.$('exportFeedback').textContent,/AJ1030: Price required/);assert.equal(p.download,undefined);
+ await p.$('export').onclick();assert.match(p.$('exportFeedback').textContent,/AJ1030: Price required/);assert.ok((await p.download.text()).includes('AJ1030'));assert.equal(f.records.get('AJ1030').status,'approved');
  edit(p,'price','43.75');await p.$('approve').onclick();await p.$('export').onclick();
  const csv=await p.download.text();for(const item of f.records.values()){assert.equal(item.status,'exported');assert.ok(csv.includes(item.sku));}assert.ok(csv.includes('No tag.'));
  assert.equal(f.writes,7);assert.match(p.$('suggestions').textContent,/soft feel/);

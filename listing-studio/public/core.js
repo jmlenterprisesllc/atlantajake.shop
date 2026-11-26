@@ -155,7 +155,18 @@ export function restoreBatchStatus(item){
  delete draft.previousBatchStatus;return draft;
 }
 export function description(item){const a=item.analysis;if(!a)return '';return [a.title,a.body,(a.sizeVerified===true&&!a.tagMissing?'Tagged size: ':'Size: ')+a.size,'Shipping: FREE','Please message us for the exact measurements.','Open to offers!','~AtlantaJake',a.hashtags.map(x=>'#'+x.replace(/^#/, '')).join(' '),item.sku].join('\n\n');}
-export function exportErrors(item,tax){const a=item.analysis;const e=[];if(excludedFromBatch(item))e.push('Skipped or sold items cannot be approved or exported');if(!a)return [...e,'Analysis required'];if(!item.photos?.length)e.push('Photos missing');if(item.photos?.some(p=>!p.url?.startsWith('https://')))e.push('Upload photos before export');const d=item.description||description(item);if(!a.title?.trim())e.push('Title required');if((d.match(/#[\w]+/g)||[]).length>5)e.push('Use no more than five hashtags for export');if(d.length>1000)e.push('Description exceeds 1,000 characters');if(!Number.isFinite(Number(item.price))||Number(item.price)<=0)e.push('Price required');for(const [k,list] of [['brand','brands'],['color','colors'],['age','ages'],['style1','styles'],['style2','styles']])if(!(['age','style1','style2'].includes(k)&&a[k]==='')&&!tax[list].includes(a[k]))e.push('Select valid '+k);if(!tax.categories.includes(listingCategory(item,tax)))e.push('Select valid category');if(!['S','M','L','XL','XXL','XS','XXS','3XL','4XL','One size'].includes(a.size))e.push('Check export size against the Depop template; keep the original numeric or designer size in the description and do not guess a conversion');for(const [k,list] of [['color2','colors'],['style3','styles']])if(a[k]!==undefined&&a[k]!==''&&!tax[list].includes(a[k]))e.push('Select valid '+k);const sources=listingSources(item);for(const [field,value] of Object.entries(sources))if(value&&!tax.sources.includes(value))e.push('Select valid '+field);if(!tax.conditions.includes(item.condition))e.push('Condition required');return e;}
+const standardSizes = new Set(['S','M','L','XL','XXL','XS','XXS','3XL','4XL','One size']);
+
+function depopSize(item,category){
+ const size=String(item.analysis?.size??'').trim();
+ if(standardSizes.has(size))return size;
+ if(!/^Men >> Bottoms >> /.test(category??''))return '';
+ if(['3XS','5XL','6XL','Other'].includes(size))return size;
+ // The Depop template uses inch labels for the men's bottoms waist sizes.
+ const waist=size.match(/^(?:W(?:aist)?\s*)?(\d{2})(?:\s*(?:["″]|in(?:ches)?|W))?(?:\s*(?:[x×]|L)\s*L?\s*\d{2}(?:["″])?)?$/i)?.[1];
+ return waist&&Number(waist)>=26&&Number(waist)<=61?waist+'"':'';
+}
+export function exportErrors(item,tax,photoOrigin){const a=item.analysis;const e=[];if(excludedFromBatch(item))e.push('Skipped or sold items cannot be approved or exported');if(!a)return [...e,'Analysis required'];if(!item.photos?.length)e.push('Photos missing');if(item.photos?.some(p=>!p.url?.startsWith('https://')))e.push('Upload photos before export');else if(photoOrigin&&item.photos?.some(p=>!csvPhotoURL(p,photoOrigin)))e.push('Invalid photo delivery URL');const d=item.description||description(item);if(!a.title?.trim())e.push('Title required');if((d.match(/#[\w]+/g)||[]).length>5)e.push('Use no more than five hashtags for export');if(d.length>1000)e.push('Description exceeds 1,000 characters');if(!Number.isFinite(Number(item.price))||Number(item.price)<=0)e.push('Price required');for(const [k,list] of [['brand','brands'],['color','colors'],['age','ages'],['style1','styles'],['style2','styles']])if(!(['age','style1','style2'].includes(k)&&a[k]==='')&&!tax[list].includes(a[k]))e.push('Select valid '+k);const category=listingCategory(item,tax);if(!tax.categories.includes(category))e.push('Select valid category');if(!depopSize(item,category))e.push('Check export size against the Depop template; keep the original numeric or designer size in the description and do not guess a conversion');for(const [k,list] of [['color2','colors'],['style3','styles']])if(a[k]!==undefined&&a[k]!==''&&!tax[list].includes(a[k]))e.push('Select valid '+k);const sources=listingSources(item);for(const [field,value] of Object.entries(sources))if(value&&!tax.sources.includes(value))e.push('Select valid '+field);if(!tax.conditions.includes(item.condition))e.push('Condition required');return e;}
 export function copyStyleSuggestions(copy){
  const notes=[];
  if(/\b(?:standout|statement piece|eye catching|head turning|must have|timeless appeal|souvenir style look|(?:brings?|gives? off|adds?)\s+(?:\w+\s+){0,2}energy|\w+ vibes)\b/i.test(copy))notes.push('Consider replacing promotional filler with specific garment details.');
@@ -208,8 +219,64 @@ export function listingSources(item){
  return {source1:DESIGNER_SOURCE, source2:vintage ? VINTAGE_SOURCE : PRELOVED_SOURCE};
 }
 export function exportAttributes(a){return {color2:a.color2??'Multi (multi)',style3:a.style3??'Y2K (y2_k)'};}
-export function listingRow(item,tax,photoOrigin){const a=item.analysis,attributes=exportAttributes(a),sources=listingSources(item),copy=item.description||description(item),exportDescription=copy.replace(/^[^\r\n]*/,formatTitle(copy.split(/\r?\n/)[0]));return Object.fromEntries(tax.headers.map(h=>[h,({'Description':exportDescription,'Category':listingCategory(item,tax),'Price':item.price,'Brand':a.brand,'Condition':item.condition,'Size':a.size,'Color 1':a.color,'Color 2':attributes.color2,'Source 1':sources.source1,'Source 2':sources.source2,'Age':a.age,'Style 1':a.style1,'Style 2':a.style2,'Style 3':attributes.style3,'Location':'Atlanta, United States','Domestic Shipping price':'0','International Shipping price':'25','SKU':item.sku,...Object.fromEntries((item.photos||[]).map((p,i)=>[i===0?'Picture Hero url':`Picture ${i+1} url`,photoDeliveryURL(p,photoOrigin)]))})[h]??'']));}
-export function exportCSV(items,tax,photoOrigin){if(!items.length||items.length>100)throw Error('Export 1–100 listings at a time.');for(const i of items){const e=exportErrors(i,tax);if(e.length||!i.approved)throw Error(i.sku+': '+(e.join('; ')||'Review and approve first'));}const records=[['Template version: 6',...Array(25).fill('')],tax.headers,tax.instructions,...items.map(i=>{const r=listingRow(i,tax,photoOrigin);return tax.headers.map(h=>r[h]);})];return records.map(r=>r.map(v=>'"'+String(v).replaceAll('"','""')+'"').join(',')).join('\r\n');}
+function csvPhotoURL(photo,origin){
+ try{
+  const url=photoDeliveryURL(photo,origin);
+  return url?.startsWith('https://')?url:'';
+ }catch{
+  return '';
+ }
+}
+
+export function listingRow(item,tax,photoOrigin,{drafts=false}={}){
+ const a=item.analysis;
+ const category=a?listingCategory(item,tax):'';
+ const attributes=a?exportAttributes(a):{};
+ const sources=a?listingSources(item):{};
+ const sourceSize=item.source?.['Size/Shape'];
+ const inventoryCopy=[item.source?.['Item Name'],item.source?.['Description/Details'],
+  sourceSize?'Size: '+sourceSize:'',item.sku].filter(Boolean).join('\n\n');
+ const copy=item.description||(a?description(item):inventoryCopy);
+ const exportDescription=copy.replace(/^[^\r\n]*/,formatTitle(copy.split(/\r?\n/)[0]));
+ const photos=(item.photos??[]).map(photo=>drafts?csvPhotoURL(photo,photoOrigin):photoDeliveryURL(photo,photoOrigin)).filter(Boolean);
+ const row={
+  Description:exportDescription,Category:category,Price:item.price,Brand:a?.brand,Condition:item.condition,
+  Size:depopSize(item,category)||(drafts?'':a?.size),
+  'Color 1':a?.color,'Color 2':attributes.color2,'Source 1':sources.source1,'Source 2':sources.source2,
+  Age:a?.age,'Style 1':a?.style1,'Style 2':a?.style2,'Style 3':attributes.style3,
+  Location:'Atlanta, United States','Domestic Shipping price':'0','International Shipping price':'25',SKU:item.sku
+ };
+ for(const [index,url] of photos.slice(0,8).entries()){
+  row[index===0?'Picture Hero url':'Picture '+(index+1)+' url']=url;
+ }
+ if(drafts){
+  for(const [header,options] of [
+   ['Category',tax.categories],['Brand',tax.brands],['Condition',tax.conditions],
+   ['Color 1',tax.colors],['Color 2',tax.colors],['Source 1',tax.sources],['Source 2',tax.sources],
+   ['Age',tax.ages],['Style 1',tax.styles],['Style 2',tax.styles],['Style 3',tax.styles]
+  ]){
+   if(!options.includes(row[header]))row[header]='';
+  }
+  if(!Number.isFinite(Number(row.Price))||Number(row.Price)<=0)row.Price='';
+ }
+ return Object.fromEntries(tax.headers.map(header=>[header,row[header]??'']));
+}
+
+export function exportCSV(items,tax,photoOrigin,{drafts=false}={}){
+ if(!items.length||items.length>100)throw Error('Export 1–100 listings at a time.');
+ for(const item of items){
+  if(excludedFromBatch(item))throw Error(item.sku+': Skipped or sold items cannot be exported.');
+  if(drafts)continue;
+  const errors=exportErrors(item,tax,photoOrigin);
+  if(errors.length||!item.approved)throw Error(item.sku+': '+(errors.join('; ')||'Review and approve first'));
+ }
+ const records=[['Template version: 6',...Array(25).fill('')],tax.headers,tax.instructions];
+ for(const item of items){
+  const row=listingRow(item,tax,photoOrigin,{drafts});
+  records.push(tax.headers.map(header=>row[header]));
+ }
+ return records.map(row=>row.map(value=>'"'+String(value).replaceAll('"','""')+'"').join(',')).join('\r\n');
+}
 export function importItem(source){const price=Number(source.RRP.replace(/[^\d.]/g,''));return {sku:source.SKU,source,price:price>0?(Math.round(price*125)/100).toFixed(2):'',condition:({'A':'Used - Excellent (used_excellent)','AB':'Used - Good (used_good)','B':'Used - Fair (used_fair)'})[source.Condition]||'',photos:[],approved:false,status:'new'};}
 export function mergeInventorySource(existing,source){
  if(!existing)return {item:importItem(source),change:'created'};

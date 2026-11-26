@@ -107,9 +107,9 @@ function reviewNotes(item){return [...new Set([
  ])];}
 function refreshValidation(item){
  const draft=readReviewDraft(item),errors=exportErrors(draft,tax),notes=reviewNotes(draft);
- const target=$('blocking');if(target){target.hidden=!errors.length;target.textContent=errors.length?'Needed for CSV export (you can still approve):\n'+errors.join('\n'):'';}
+ const target=$('blocking');if(target){target.hidden=!errors.length;target.textContent=errors.length?'Review before posting on Depop:\n'+errors.join('\n'):'';}
  const suggestions=$('suggestions');if(suggestions){suggestions.hidden=!notes.length;suggestions.innerHTML=notes.map(note=>'<li>'+escape(note)+'</li>').join('');}
- const summary=$('reviewCheckSummary');if(summary)summary.textContent=errors.length?'Approval saves your review. Complete the export fields before downloading CSV.':'Review these suggestions, then approve when you are satisfied.';
+ const summary=$('reviewCheckSummary');if(summary)summary.textContent=errors.length?'Approval saves your review. Complete the flagged fields before posting on Depop.':'Review these suggestions, then approve when you are satisfied.';
  reviewFeedback('Unsaved edits. Save or approve to keep changes.');
 }
 
@@ -143,7 +143,7 @@ async function restoreCurrent(){
 }
 function review(){const i=items.get(active);if(!i)return;const a=i.analysis,defaults=a?{...exportAttributes(a),...listingSources(i),category:listingCategory(i,tax)}:{},preview=a?previewSellerTitle(i):null,reviewCopy=preview?.description||'',reviewTitle=preview?.analysis.title||'',blocking=preview?exportErrors(preview,tax):[];const photos=i.photos.map((p,j)=>`<div class="photo"><img src="${escape(photoPreviewURL(p,location.origin))}" loading="lazy" decoding="async" alt="${i.sku} photo ${j+1}"><button data-cover="${j}" ${j===0||excludedFromBatch(i)?'disabled':''}>${j===0?'Cover':'Make cover'}</button></div>`).join('');
  const notes=reviewNotes(preview||i);
- const checks=`<section class="reviewChecks" aria-label="Review checks"><strong>Review suggestions</strong><div id="blocking" class="blocking" ${blocking.length?'':'hidden'}>${blocking.length?'Needed for CSV export (you can still approve):\n'+escape(blocking.join('\n')):''}</div><p id="reviewCheckSummary">${a?'Your approval saves this listing even when suggestions remain.':'Generate a draft before approving.'}</p><ul id="suggestions" ${notes.length?'':'hidden'}>${notes.map(note=>'<li>'+escape(note)+'</li>').join('')}</ul><p id="reviewFeedback" role="status" aria-live="polite">${i.approved?'Approval saved.'+(blocking.length?' Complete the export fields before downloading CSV.':' Ready for CSV export.'):''}</p></section>`;
+ const checks=`<section class="reviewChecks" aria-label="Review checks"><strong>Review suggestions</strong><div id="blocking" class="blocking" ${blocking.length?'':'hidden'}>${blocking.length?'Review before posting on Depop:\n'+escape(blocking.join('\n')):''}</div><p id="reviewCheckSummary">${a?'Your approval saves this listing even when suggestions remain.':'Generate a draft before approving.'}</p><ul id="suggestions" ${notes.length?'':'hidden'}>${notes.map(note=>'<li>'+escape(note)+'</li>').join('')}</ul><p id="reviewFeedback" role="status" aria-live="polite">${i.approved?'Approval saved.'+(blocking.length?' Complete the flagged fields before posting on Depop.':' Ready for CSV export.'):''}</p></section>`;
 
  $('review').innerHTML=`<p class="eyebrow">${i.sku} · LISTING REVIEW</p><h2>${escape(a?reviewTitle:i.source['Item Name'])}</h2><div class="reviewActions"><button id="previous" class="secondary">Previous</button><button id="next" class="secondary">Next item</button>${excludedFromBatch(i)?'<button id="restore" class="secondary">Restore to batch</button>':'<button id="skip" class="secondary">Skip for now</button><button id="markSold" class="secondary">Mark sold</button>'}</div><div class="photos">${photos}</div>${a?`<label>Optimized title<input id="title" value="${escape(reviewTitle)}"></label><div class="fields">${[['brand','Brand','brands'],['category','Category','categories'],['color','Primary color','colors'],['age','Age','ages'],['style1','Style 1','styles'],['style2','Style 2','styles'],['color2','Secondary color','colors'],['source1','Source 1','sources'],['style3','Style 3','styles']].map(([key,name,list])=>`<label>${name}<select data-field="${key}">${dropdownChoices(tax[list],defaults[key]??a[key],['age','style1','style2','color2','source1','style3'].includes(key)).map(o=>`<option value="${escape(o.value)}" ${o.selected?'selected':''} ${o.disabled?'disabled':''}>${escape(o.text)}</option>`).join('')}</select></label>`).join('')}<label>Size<input data-field="size" value="${escape(a.size)}"></label><label>Listing price<input id="price" type="number" min="0.01" step="0.01" value="${escape(i.price)}"></label><label>Condition<select id="condition">${dropdownChoices(tax.conditions,i.condition).map(o=>`<option value="${escape(o.value)}" ${o.selected?'selected':''} ${o.disabled?'disabled':''}>${escape(o.text)}</option>`).join('')}</select></label></div><p>${i.listingStandard===LISTING_COPY_STANDARD?'Use Source 1 for Designer and choose styles that describe the garment.':'Review older defaults for secondary color and style. Use Source 1 for Designer.'}</p>${defaults.source1==='Designer (designer)'&&defaults.source2==='Vintage (vintage)'?'<p>Also exports as Vintage under Source 2.</p>':''}${a.evidence?.length?'<details><summary>Facts used and buyer search phrases</summary><ul>'+a.evidence.map(e=>'<li>'+escape(e.fact)+' — '+escape(e.support)+'</li>').join('')+'</ul><p>'+escape((a.searchPhrases||[]).join(' · '))+'</p></details>':''}<label>Description<textarea id="description">${escape(reviewCopy)}</textarea></label><small id="characters">${reviewCopy.length}/1,000 characters</small>${checks}${excludedFromBatch(i)?'<p>This item is excluded. Restore it before editing or approving.</p>':'<div class="reviewActions saveActions"><button id="approve">'+(i.approved?'Approved · Next':'Approve & next')+'</button><button id="saveNext" class="secondary">Save draft &amp; next</button></div>'}${i.status!=='exported'&&!excludedFromBatch(i)?'<p><button id="regenerate" class="secondary">Generate replacement (uses API credits)</button></p><small>This replaces this item’s copy and analysis and clears its approval. Originals and cover order stay the same. It does not reanalyze your batch.</small>':''}`:excludedFromBatch(i)?'<p>This item is excluded from the batch. Restore it to continue work on it.</p>':'<p>Upload photos and analyze this item to generate its listing.</p>'}${!a?checks:''}`;
  for(const b of $('review').querySelectorAll('[data-cover]'))b.onclick=()=>chooseCover(Number(b.dataset.cover));
@@ -173,28 +173,84 @@ function review(){const i=items.get(active);if(!i)return;const a=i.analysis,defa
  await persist(draft);items.set(draft.sku,draft);
  const next=approved||continueReview?nextBatchSKU([...items.values()],draft.sku,selected.size?selected:new Set(items.keys())):null;
  if(next)active=next;render();review();if(next)$('review').scrollIntoView({block:'start'});
- reviewFeedback(approved?draft.sku+' approval saved.'+(errors.length?' Export fields still need attention.':' Ready for CSV export.')+(next?' Now reviewing '+next+'.':' Batch review complete. No pending items remain in this selection.'):draft.sku+' changes saved as a draft. It is not approved for export.'+(next?' Now reviewing '+next+'.':''));
+ reviewFeedback(approved?draft.sku+' approval saved.'+(errors.length?' Some fields still need attention before posting.':' Ready for CSV export.')+(next?' Now reviewing '+next+'.':' Batch review complete. No pending items remain in this selection.'):draft.sku+' changes saved as a draft.'+(next?' Now reviewing '+next+'.':''));
  }catch(e){reviewFeedback('Not saved. '+e.message+' Your edits are still here; try again.');}
  finally{reviewSaving=false;setReviewBusy(false);}
  };$('saveNext').onclick=()=>save(false,true);$('approve').onclick=()=>save(true);
 }
 $('search').oninput=render;$('selectAll').onchange=e=>{if(reviewSaving)return;for(const i of visible())e.target.checked&&!excludedFromBatch(i)?selected.add(i.sku):selected.delete(i.sku);render();};$('selectRange').onclick=()=>{if(reviewSaving)return;const start=Number($('from').value.replace(/\D/g,'')),end=Number($('to').value.replace(/\D/g,''));if(!start||end<start||end-start>5000)return notice('Enter a valid SKU range of up to 5,001 numbers.');selected.clear();const found=new Set();for(const i of items.values()){const n=Number(i.sku.slice(2));if(n>=start&&n<=end){found.add(n);if(!excludedFromBatch(i))selected.add(i.sku);}}const missing=[];for(let n=start;n<=end;n++)if(!found.has(n))missing.push('AJ'+n);render();notice(selected.size+' items selected.'+(missing.length?' '+missing.length+' SKUs in this range are missing from saved inventory ('+missing.slice(0,8).join(', ')+(missing.length>8?', …':'')+'). Upload the current master inventory CSV to add them; selecting a range does not import rows.':''));};
-let exportURL='';
-const exportFeedback=document.createElement('div');exportFeedback.id='exportFeedback';exportFeedback.setAttribute('role','status');exportFeedback.setAttribute('aria-live','polite');$('export').after(exportFeedback);
+let exportURLs=[];
+const exportFeedback=document.createElement('div');
+exportFeedback.id='exportFeedback';
+exportFeedback.setAttribute('role','status');
+exportFeedback.setAttribute('aria-live','polite');
+$('export').after(exportFeedback);
+
 $('export').onclick=async()=>{
  if(reviewSaving||inventorySaving||busy)return notice('Finish the current action before exporting.');
+ const chosen=[...selected].map(sku=>items.get(sku)).filter(item=>item&&!excludedFromBatch(item));
+ if(!chosen.length){
+  exportFeedback.textContent='Select at least one item to export.';
+  return;
+ }
+ busy=true;
+ $('export').disabled=true;
  try{
- const chosen=[...selected].map(s=>items.get(s)).filter(i=>i?.approved);
- if(!chosen.length)throw Error('Check the box beside an approved listing, then click Export approved selection.');
- const csv=exportCSV(chosen,tax,'https://studio.atlantajake.com');
- if(exportURL)URL.revokeObjectURL(exportURL);
- exportURL=URL.createObjectURL(new Blob([csv],{type:'text/csv;charset=utf-8'}));
- const link=document.createElement('a');link.href=exportURL;link.download='AtlantaJake_Depop_'+new Date().toISOString().slice(0,10)+'.csv';link.textContent='Download CSV ('+chosen.length+' '+(chosen.length===1?'listing':'listings')+')';link.className='button secondary';
- exportFeedback.replaceChildren(link,document.createTextNode(' Your CSV is ready. If the download did not start, click Download CSV. After importing, set the Depop parcel size to Small for crewnecks that fit, and set the iOS Shipping Discount to Free if the description promises free shipping. The CSV does not set either option.'));
- link.click();notice('CSV ready for '+chosen.length+' listings. Set the Depop label size and any Free shipping discount before posting.');
- const saveErrors=[];
- for(const i of chosen){const draft={...i,status:'exported'};try{await persist(draft);items.set(i.sku,draft);}catch(e){saveErrors.push(i.sku);if(e.code==='AUTH_CANCELLED'){saveErrors.push(...chosen.slice(chosen.indexOf(i)+1).map(item=>item.sku));break;}}}
- render();
- if(saveErrors.length){const warning=' CSV is ready, but export status could not be saved for '+saveErrors.join(', ')+'.';exportFeedback.append(document.createTextNode(warning));notice(warning);}
- }catch(e){exportFeedback.textContent=e.message;notice(e.message);}
+  const origin='https://studio.atlantajake.com';
+  const issues=new Map();
+  for(const item of chosen){
+   const notes=exportErrors(item,tax,origin);
+   if(!item.approved)notes.unshift('Not approved');
+   if(notes.length)issues.set(item.sku,notes);
+  }
+  const date=new Date().toISOString().slice(0,10);
+  const files=[];
+  for(let start=0;start<chosen.length;start+=100){
+   const batch=chosen.slice(start,start+100);
+   const csv=exportCSV(batch,tax,origin,{drafts:true});
+   const suffix=chosen.length>100?'_part_'+(files.length+1):'';
+   files.push({csv,count:batch.length,suffix});
+  }
+  for(const url of exportURLs)URL.revokeObjectURL(url);
+  exportURLs=[];
+  const links=files.map(({csv,count,suffix},index)=>{
+   const url=URL.createObjectURL(new Blob([csv],{type:'text/csv;charset=utf-8'}));
+   exportURLs.push(url);
+   const link=document.createElement('a');
+   link.href=url;
+   link.download='AtlantaJake_Depop_'+date+suffix+'.csv';
+   link.textContent=(files.length===1?'Download CSV':'Download CSV '+(index+1))+' ('+count+')';
+   link.className='button secondary';
+   return link;
+  });
+  const details=issues.size?' Review before posting: '+[...issues].map(([sku,notes])=>sku+': '+notes.join(', ')).join(' | ')+'.':'';
+  exportFeedback.replaceChildren(...links,document.createTextNode(' Your CSV is ready.'+details+' Set parcel size and any Free shipping discount in Depop.'));
+  links[0].click();
+  notice('CSV ready for '+chosen.length+' listings.'+(issues.size?' '+issues.size+' need review before posting.':''));
+  const completed=chosen.filter(item=>!issues.has(item.sku)&&item.status!=='exported');
+  const saveErrors=[];
+  for(const item of completed){
+   const draft={...item,status:'exported'};
+   try{await persist(draft);items.set(item.sku,draft);}
+   catch(e){
+    saveErrors.push(item.sku);
+    if(e.code==='AUTH_CANCELLED'){
+     saveErrors.push(...completed.slice(completed.indexOf(item)+1).map(pending=>pending.sku));
+     break;
+    }
+   }
+  }
+  render();
+  if(saveErrors.length){
+   const warning=' CSV is ready, but export status could not be saved for '+saveErrors.join(', ')+'.';
+   exportFeedback.append(document.createTextNode(warning));
+   notice(warning);
+  }
+ }catch(e){
+  exportFeedback.textContent=e.message;
+  notice(e.message);
+ }finally{
+  $('export').disabled=false;
+  busy=false;
+ }
 };
