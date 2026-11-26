@@ -32,11 +32,11 @@ test('Duplicate hashtags and invalid optional attributes cannot pass review vali
  const i=item();i.analysis.hashtags=['red','red','crewneck','graphic','retro'];i.analysis.style3='irrelevant';
  assert.ok(validate(i,tax).includes('Use five distinct hashtags'));assert.ok(validate(i,tax).includes('Select valid style3'));
 });
-async function replace({failed=false,exported=false,sourceName,generatedTitle,generatedBrand}={}){
+async function replace({failed=false,exported=false,sourceName,generatedTitle,generatedBrand,generatedCategory}={}){
  const old=item();old.approved=true;old.status=exported?'exported':'approved';old.photos=[{key:'AJ1060/'+'a'.repeat(64)+'.jpg',url:'https://studio.example/photo.jpg'}];
  if(sourceName)old.source['Item Name']=sourceName;
  let saved,calls=0;const original=globalThis.fetch;
- globalThis.fetch=async()=>{calls++;return failed?Response.json({error:'unavailable'},{status:429}):Response.json({status:'completed',output:[{content:[{type:'output_text',text:JSON.stringify({...old.analysis,title:generatedTitle||old.analysis.title,brand:generatedBrand||'Russell Athletic',evidence:[{fact:'Red graphic sweatshirt',support:'Inventory Item Name'}],searchPhrases:['Rah Rah sweatshirt','red graphic crewneck']})}]}]});};
+ globalThis.fetch=async()=>{calls++;return failed?Response.json({error:'unavailable'},{status:429}):Response.json({status:'completed',output:[{content:[{type:'output_text',text:JSON.stringify({...old.analysis,title:generatedTitle||old.analysis.title,brand:generatedBrand||'Russell Athletic',category:generatedCategory||old.analysis.category,evidence:[{fact:'Red graphic sweatshirt',support:'Inventory Item Name'}],searchPhrases:['Rah Rah sweatshirt','red graphic crewneck']})}]}]});};
  const env={ADMIN_TOKEN:'test',OPENAI_API_KEY:'fake',OPENAI_MODEL:'configured',ASSETS:{fetch:async()=>Response.json(tax)},PHOTOS:{head:async()=>({})},DB:{prepare:sql=>({bind:(...args)=>({first:async()=>({data:JSON.stringify(old)}),run:async()=>{if(sql.startsWith('UPDATE items'))saved=JSON.parse(args[0]);return {meta:{changes:1}};}})})}};
  try{const response=await worker.fetch(new Request('https://studio.example/api/analyze',{method:'POST',headers:{Authorization:'Bearer test','Content-Type':'application/json'},body:JSON.stringify({sku:'AJ1060',replace:true})}),env);return {response,saved,calls,old};}finally{globalThis.fetch=original;}
 }
@@ -52,6 +52,13 @@ test('A newly analyzed Diesel item gets Designer as its source',async()=>{
  assert.equal(result.saved.analysis.brand,'Diesel (diesel)');
  assert.equal(result.saved.analysis.source1,'Designer (designer)');
  assert.equal(result.saved.analysis.source2,'Preloved (preloved)');
+});
+test('Generated categories beyond clothing tops survive the Worker and CSV',async()=>{
+ const category=tax.categories.find(c=>c.startsWith('Everything else >> Art >> Prints ('));
+ const r=await replace({sourceName:'Archival Art Print',generatedTitle:'Archival Art Print',generatedCategory:category});
+ assert.equal(r.response.status,200);
+ assert.equal(r.saved.analysis.category,category);
+ assert.equal(listingRow(r.saved,tax).Category,category);
 });
 test('Failed paid replacement retains the saved approved listing',async()=>{
  const r=await replace({failed:true});assert.equal(r.response.status,502);assert.equal(r.saved,undefined);assert.equal(r.old.approved,true);

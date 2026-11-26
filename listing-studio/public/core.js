@@ -5,15 +5,27 @@ export function parseCSV(text){
  if(cell||row.length){row.push(cell);rows.push(row);}return rows;
 }
 export function inventoryCSV(text){const rows=parseCSV(text.replace(/^\uFEFF/,''));const h=rows.shift();if(!h?.includes('SKU')||!h.includes('Item Name')||!h.includes('RRP'))throw Error('Inventory needs SKU, Item Name and RRP columns.');const seen=new Set();return rows.map(r=>{const v=Object.fromEntries(h.map((k,i)=>[k,r[i]||'']));v.SKU=v.SKU.trim().toUpperCase();if(!/^AJ\d+$/.test(v.SKU)||seen.has(v.SKU))throw Error('Invalid or duplicate SKU: '+v.SKU);seen.add(v.SKU);return v;});}
-export const LISTING_COPY_STANDARD='2026-11-18-mixed-tops-v7';
+export const LISTING_COPY_STANDARD='2026-11-26-full-taxonomy-v8';
 export const SWEATSHIRT_CATEGORY='Men >> Tops >> Sweatshirts (menswear, tops, sweatshirts)';
-export function topCategories(tax){return tax.categories.filter(c=>/ >> Tops >> (Hoodies|Sweatshirts) \(/.test(c));}
+const sweatpantsName = /\b(?:sweat[ -]?pants|joggers?)\b/i;
 export function inventoryGarment(source={}){
- const category=String(source.Category||'');
- const text=category||String(source['Item Name']||'');
+ const category=String(source.Category||'').trim();
+ const name=String(source['Item Name']||'');
+ if(sweatpantsName.test(category)||(/^(?:pants|bottoms)?$/i.test(category)&&sweatpantsName.test(name)))return 'Sweatpants';
+ const text=category||name;
  if(/\bhood(?:ie|ies|ed)\b/i.test(text))return 'Hoodies';
  if(/\bcrewneck\b|\bsweatshirt\b/i.test(text))return 'Sweatshirts';
  return '';
+}
+export function listingCategory(item,tax){
+ const category=item.analysis.category;
+ // Repair the old tops-only result when the inventory identifies sweatpants.
+ // Keep the saved department and leave other category choices open for review.
+ if(inventoryGarment(item.source)!=='Sweatpants')return category;
+ const top=category?.match(/^(Men|Women|Kids) >> Tops >> (?:Sweatshirts|Hoodies) \(/);
+ if(!top)return category;
+ const sweatpantsPath=top[1]+' >> Bottoms >> Sweatpants (';
+ return tax.categories.find(value=>value.startsWith(sweatpantsPath))??category;
 }
 export function dropdownChoices(values,current,allowBlank=false){
  const unknown=!values.includes(current)&&!(allowBlank&&current==='');
@@ -28,7 +40,12 @@ export function inventoryEra(source={}){
 export function attributeErrors(item,tax){
  const a=item.analysis;if(!a)return [];const errors=[];
  const garment=inventoryGarment(item.source);
- if(garment&&!a.category?.includes(' >> Tops >> '+garment+' ('))errors.push((garment==='Hoodies'?'Hoodie':'Crewneck')+' category must match the inventory garment type: '+garment+'.');
+ const group=garment==='Sweatpants'?'Bottoms':'Tops';
+ const category=listingCategory(item,tax);
+ if(garment&&!category?.includes(' >> '+group+' >> '+garment+' (')){
+  const name={Hoodies:'Hoodie',Sweatshirts:'Crewneck',Sweatpants:'Sweatpants'}[garment];
+  errors.push(name+' category must match the inventory garment type: '+garment+'.');
+ }
  const era=inventoryEra(item.source);if(era&&a.age&&a.age!==era)errors.push('Age conflicts with inventory: '+label(era)+'. Verify the date; select that era or leave age unspecified if dating is uncertain.');
  return errors;
 }
@@ -138,7 +155,7 @@ export function restoreBatchStatus(item){
  delete draft.previousBatchStatus;return draft;
 }
 export function description(item){const a=item.analysis;if(!a)return '';return [a.title,a.body,(a.sizeVerified===true&&!a.tagMissing?'Tagged size: ':'Size: ')+a.size,'Shipping: FREE','Please message us for the exact measurements.','Open to offers!','~AtlantaJake',a.hashtags.map(x=>'#'+x.replace(/^#/, '')).join(' '),item.sku].join('\n\n');}
-export function exportErrors(item,tax){const a=item.analysis;const e=[];if(excludedFromBatch(item))e.push('Skipped or sold items cannot be approved or exported');if(!a)return [...e,'Analysis required'];if(!item.photos?.length)e.push('Photos missing');if(item.photos?.some(p=>!p.url?.startsWith('https://')))e.push('Upload photos before export');const d=item.description||description(item);if(!a.title?.trim())e.push('Title required');if((d.match(/#[\w]+/g)||[]).length>5)e.push('Use no more than five hashtags for export');if(d.length>1000)e.push('Description exceeds 1,000 characters');if(!Number.isFinite(Number(item.price))||Number(item.price)<=0)e.push('Price required');for(const [k,list] of [['brand','brands'],['category','categories'],['color','colors'],['age','ages'],['style1','styles'],['style2','styles']])if(!(['age','style1','style2'].includes(k)&&a[k]==='')&&!tax[list].includes(a[k]))e.push('Select valid '+k);if(!['S','M','L','XL','XXL','XS','XXS','3XL','4XL','One size'].includes(a.size))e.push('Check export size against the Depop template; keep the original numeric or designer size in the description and do not guess a conversion');for(const [k,list] of [['color2','colors'],['style3','styles']])if(a[k]!==undefined&&a[k]!==''&&!tax[list].includes(a[k]))e.push('Select valid '+k);const sources=listingSources(item);for(const [field,value] of Object.entries(sources))if(value&&!tax.sources.includes(value))e.push('Select valid '+field);if(!tax.conditions.includes(item.condition))e.push('Condition required');return e;}
+export function exportErrors(item,tax){const a=item.analysis;const e=[];if(excludedFromBatch(item))e.push('Skipped or sold items cannot be approved or exported');if(!a)return [...e,'Analysis required'];if(!item.photos?.length)e.push('Photos missing');if(item.photos?.some(p=>!p.url?.startsWith('https://')))e.push('Upload photos before export');const d=item.description||description(item);if(!a.title?.trim())e.push('Title required');if((d.match(/#[\w]+/g)||[]).length>5)e.push('Use no more than five hashtags for export');if(d.length>1000)e.push('Description exceeds 1,000 characters');if(!Number.isFinite(Number(item.price))||Number(item.price)<=0)e.push('Price required');for(const [k,list] of [['brand','brands'],['color','colors'],['age','ages'],['style1','styles'],['style2','styles']])if(!(['age','style1','style2'].includes(k)&&a[k]==='')&&!tax[list].includes(a[k]))e.push('Select valid '+k);if(!tax.categories.includes(listingCategory(item,tax)))e.push('Select valid category');if(!['S','M','L','XL','XXL','XS','XXS','3XL','4XL','One size'].includes(a.size))e.push('Check export size against the Depop template; keep the original numeric or designer size in the description and do not guess a conversion');for(const [k,list] of [['color2','colors'],['style3','styles']])if(a[k]!==undefined&&a[k]!==''&&!tax[list].includes(a[k]))e.push('Select valid '+k);const sources=listingSources(item);for(const [field,value] of Object.entries(sources))if(value&&!tax.sources.includes(value))e.push('Select valid '+field);if(!tax.conditions.includes(item.condition))e.push('Condition required');return e;}
 export function copyStyleSuggestions(copy){
  const notes=[];
  if(/\b(?:standout|statement piece|eye catching|head turning|must have|timeless appeal|souvenir style look|(?:brings?|gives? off|adds?)\s+(?:\w+\s+){0,2}energy|\w+ vibes)\b/i.test(copy))notes.push('Consider replacing promotional filler with specific garment details.');
@@ -191,7 +208,7 @@ export function listingSources(item){
  return {source1:DESIGNER_SOURCE, source2:vintage ? VINTAGE_SOURCE : PRELOVED_SOURCE};
 }
 export function exportAttributes(a){return {color2:a.color2??'Multi (multi)',style3:a.style3??'Y2K (y2_k)'};}
-export function listingRow(item,tax,photoOrigin){const a=item.analysis,attributes=exportAttributes(a),sources=listingSources(item),copy=item.description||description(item),exportDescription=copy.replace(/^[^\r\n]*/,formatTitle(copy.split(/\r?\n/)[0]));return Object.fromEntries(tax.headers.map(h=>[h,({'Description':exportDescription,'Category':a.category,'Price':item.price,'Brand':a.brand,'Condition':item.condition,'Size':a.size,'Color 1':a.color,'Color 2':attributes.color2,'Source 1':sources.source1,'Source 2':sources.source2,'Age':a.age,'Style 1':a.style1,'Style 2':a.style2,'Style 3':attributes.style3,'Location':'Atlanta, United States','Domestic Shipping price':'0','International Shipping price':'25','SKU':item.sku,...Object.fromEntries((item.photos||[]).map((p,i)=>[i===0?'Picture Hero url':`Picture ${i+1} url`,photoDeliveryURL(p,photoOrigin)]))})[h]??'']));}
+export function listingRow(item,tax,photoOrigin){const a=item.analysis,attributes=exportAttributes(a),sources=listingSources(item),copy=item.description||description(item),exportDescription=copy.replace(/^[^\r\n]*/,formatTitle(copy.split(/\r?\n/)[0]));return Object.fromEntries(tax.headers.map(h=>[h,({'Description':exportDescription,'Category':listingCategory(item,tax),'Price':item.price,'Brand':a.brand,'Condition':item.condition,'Size':a.size,'Color 1':a.color,'Color 2':attributes.color2,'Source 1':sources.source1,'Source 2':sources.source2,'Age':a.age,'Style 1':a.style1,'Style 2':a.style2,'Style 3':attributes.style3,'Location':'Atlanta, United States','Domestic Shipping price':'0','International Shipping price':'25','SKU':item.sku,...Object.fromEntries((item.photos||[]).map((p,i)=>[i===0?'Picture Hero url':`Picture ${i+1} url`,photoDeliveryURL(p,photoOrigin)]))})[h]??'']));}
 export function exportCSV(items,tax,photoOrigin){if(!items.length||items.length>100)throw Error('Export 1–100 listings at a time.');for(const i of items){const e=exportErrors(i,tax);if(e.length||!i.approved)throw Error(i.sku+': '+(e.join('; ')||'Review and approve first'));}const records=[['Template version: 6',...Array(25).fill('')],tax.headers,tax.instructions,...items.map(i=>{const r=listingRow(i,tax,photoOrigin);return tax.headers.map(h=>r[h]);})];return records.map(r=>r.map(v=>'"'+String(v).replaceAll('"','""')+'"').join(',')).join('\r\n');}
 export function importItem(source){const price=Number(source.RRP.replace(/[^\d.]/g,''));return {sku:source.SKU,source,price:price>0?(Math.round(price*125)/100).toFixed(2):'',condition:({'A':'Used - Excellent (used_excellent)','AB':'Used - Good (used_good)','B':'Used - Fair (used_fair)'})[source.Condition]||'',photos:[],approved:false,status:'new'};}
 export function mergeInventorySource(existing,source){

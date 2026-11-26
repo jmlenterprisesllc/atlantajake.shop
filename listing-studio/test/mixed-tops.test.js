@@ -15,8 +15,14 @@ test('Mixed designer batch classifies each inventory item independently',()=>{
   assert.ok(attributeErrors({source,analysis:{category:expected==='Hoodies'?crewneck:hoodie}},tax).length,sku);
  }
  assert.equal(inventoryGarment({'Item Name':'CDG hooded sweatshirt'}),'Hoodies');
- const categories=listingSchema(tax).properties.category.enum;
- assert.ok(categories.includes(hoodie));assert.ok(categories.includes(crewneck));assert.ok(categories.every(c=>/Hoodies|Sweatshirts/.test(c)));
+
+});
+test('Generation can select any category in the Depop template',()=>{
+ const groups=listingSchema(tax).properties.category.anyOf;
+ assert.deepEqual(groups.flatMap(group=>group.enum),tax.categories);
+ for(const group of groups){
+  assert.ok(group.enum.length<=250||group.enum.join('').length<=15000);
+ }
 });
 test('Designer size 38 survives copy and row construction without an invented conversion',()=>{
  const item={sku:'AJ1016',price:'225.00',condition:tax.conditions[0],source:{Category:'Crewneck'},photos:[{url:'https://example.com/photo.jpg'}],analysis:{title:'Jean Paul Gaultier Crewneck Sweatshirt',body:'Scale graphic.',size:'38',sizeVerified:true,brand:'Other (unbranded)',category:crewneck,color:tax.colors[0],age:'',style1:'',style2:'',hashtags:['jeanpaulgaultier','sweatshirt','crewneck','graphic','designer']}};

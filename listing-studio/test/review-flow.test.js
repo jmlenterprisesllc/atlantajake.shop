@@ -8,7 +8,8 @@ import * as core from '../public/core.js';
 const html=await readFile(new URL('../public/index.html',import.meta.url),'utf8');
 const app=await readFile(new URL('../public/app.js',import.meta.url),'utf8');
 const tax=JSON.parse(await readFile(new URL('../public/taxonomy.json',import.meta.url)));
-tax.brands=['Other (unbranded)'];tax.categories=[core.SWEATSHIRT_CATEGORY];
+const sweatpants=tax.categories.find(c=>c.startsWith('Men >> Bottoms >> Sweatpants ('));
+tax.brands=['Other (unbranded)'];tax.categories=[core.SWEATSHIRT_CATEGORY,sweatpants];
 function fixture({cookieAuth=false}={}){
  let cookie;
  const records=new Map();let writes=0,failNext=false,releaseSave;
@@ -108,5 +109,32 @@ test('Cached designer drafts show and export Designer without regenerating or ch
   assert.equal(bySku.get('AJ1029')['Source 1'],'Designer (designer)');
   assert.equal(bySku.get('AJ1029')['Source 2'],'Vintage (vintage)');
   assert.equal(f.records.get('AJ1030').analysis.source1,'');
+ }finally{p.dom.window.close();}
+});
+
+test('AJ1011 opens with its corrected category and saves it without replacing the draft',async()=>{
+ const f=fixture();
+ const old=f.records.get('AJ1028');
+ f.records.delete(old.sku);
+ old.sku='AJ1011';
+ old.source={...old.source,SKU:old.sku,Category:'Pants','Item Name':'Grey John Elliot Escobar Sweatpants, grey, off white drawstrings'};
+ old.analysis.title='John Elliott Grey Escobar Sweatpants Size 2';
+ old.analysis.size='2';
+ old.description=core.description(old);
+ f.records.set(old.sku,old);
+ assert.equal(core.listingRow(old,tax).Category,sweatpants);
+
+ const p=await f.open();
+ try{
+  p.w.document.querySelector('[data-sku="AJ1011"] strong').click();
+  assert.equal(p.w.document.querySelector('[data-field="category"]').value,sweatpants);
+  assert.equal(f.writes,0);
+  await p.$('approve').onclick();
+  const saved=f.records.get('AJ1011');
+  assert.equal(saved.analysis.category,sweatpants);
+  assert.equal(saved.analysis.size,'2');
+  assert.equal(saved.description,old.description);
+  assert.equal(saved.approved,true);
+  assert.equal(f.writes,1);
  }finally{p.dom.window.close();}
 });
