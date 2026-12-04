@@ -35,7 +35,7 @@ This is an extension of the existing Cloudflare Worker, not a new hosting stack.
 
 The three tables in `0002_ebay.sql` were created through the production D1 console on December 4, 2026, and their definitions were read back and verified. No inventory rows were modified. The console operation did not add a Wrangler migration-history entry; the idempotent migration can safely run through Wrangler later to record it.
 
-For Cloudflare Builds, select repository `jmlenterprisesllc/atlantajake.shop`, pilot branch `codex/ebay-listing-studio`, root directory `listing-studio`, build command `npm ci && npm test`, and deploy command `npx wrangler deploy`. Disable builds for other branches during the pilot. Connecting GitHub grants new persistent access and requires owner confirmation. A Git connection has not yet been established.
+Cloudflare Builds was connected with owner approval on December 4, 2026, restricted to repository `jmlenterprisesllc/atlantajake.shop`. The pilot production branch is `codex/ebay-listing-studio`, root directory `listing-studio`, build command `npm ci && npm test`, and deploy command `npx wrangler deploy`. Build variable `NODE_VERSION=24` supplies the SQLite test runtime. Preview builds are disabled. Pushing this branch starts tests and deploys only after they pass; the first build and live pilot checks remain to be verified.
 
 From an authenticated deployment checkout with the production configuration:
 
