@@ -31,7 +31,11 @@ The pilot category menu covers men's sweatshirts/hoodies, jeans, hats, tees, cas
 
 ## Deployment
 
-This is an extension of the existing Cloudflare Worker, not a new hosting stack. Review the feature branch into `codex/listing-studio`. Preserve the production D1 database binding, existing secrets, Drive root and custom-domain settings. The repository's `wrangler.jsonc` still contains its existing database-ID placeholder; use the actual existing database ID in the deployment configuration. Never deploy that placeholder as a replacement binding.
+This is an extension of the existing Cloudflare Worker, not a new hosting stack. Review the feature branch into `codex/listing-studio` after the pilot. The `wrangler.jsonc` configuration now names the existing account and production D1 database verified in the Cloudflare dashboard on December 4, 2026. It preserves the existing Drive root, `studio.atlantajake.com` custom domain and workers.dev endpoint. `keep_vars` retains dashboard variables; existing runtime secrets remain managed in Cloudflare.
+
+The three tables in `0002_ebay.sql` were created through the production D1 console on December 4, 2026, and their definitions were read back and verified. No inventory rows were modified. The console operation did not add a Wrangler migration-history entry; the idempotent migration can safely run through Wrangler later to record it.
+
+For Cloudflare Builds, select repository `jmlenterprisesllc/atlantajake.shop`, pilot branch `codex/ebay-listing-studio`, root directory `listing-studio`, build command `npm ci && npm test`, and deploy command `npx wrangler deploy`. Disable builds for other branches during the pilot. Connecting GitHub grants new persistent access and requires owner confirmation. A Git connection has not yet been established.
 
 From an authenticated deployment checkout with the production configuration:
 
@@ -53,7 +57,7 @@ Rollback: deploy the previous Worker/assets version. Retain the additive tables 
 - Wrangler dry-run bundles the Worker and static assets successfully.
 - No production model calls or API credits were used. Mock model responses do not establish listing quality.
 - Local preview could not be reached from a separate execution call, so no visual browser QA was completed. JSDOM does not validate real-browser CSP/layout.
-- Cloudflare authentication is absent in this execution environment. No production migration, deployment or Seller Hub import was performed.
+- Cloudflare dashboard sign-in is available, and the production database upgrade is verified. Wrangler CLI authentication is absent. The app deployment, real-browser validation and Seller Hub import remain pending.
 
 ## Pilot acceptance
 
