@@ -1,3 +1,4 @@
+import {ebayRoute} from './ebay.js';
 import {driveReady,skuFolders,drivePhotos,photoResponse} from './drive.js';
 import {authorised,session,sessionCookie,logoutCookie,loginPage,correctPassword} from './auth.js';
 import {description,listingCategory,completeGeneratedTitle,sellerTitleFacts,listingSources,mergeInventorySource,excludedFromBatch} from '../public/core.js';
@@ -35,11 +36,12 @@ export default {async fetch(req,env){
  return response;
  }
  if(path.startsWith('/photos/')){if(req.method!=='GET'&&req.method!=='HEAD')return json({error:'Method not allowed'},405);const key=path.slice(8);if(!/^AJ\d+\/[a-f0-9]{64}\.jpg$/.test(key))return json({error:'Not found'},404);if(!env.PHOTOS)return json({error:'Not found'},404);const o=await env.PHOTOS.get(key);if(!o)return json({error:'Not found'},404);return new Response(req.method==='HEAD'?null:o.body,{headers:{'Content-Type':'image/jpeg','Cache-Control':'public, max-age=86400','X-Content-Type-Options':'nosniff'}});}
- if(!path.startsWith('/api/')){if(!await authorised(req,env))return new Response(null,{status:303,headers:{...privateHeaders,Location:'/login'}});const r=await env.ASSETS.fetch(req);const h=new Headers(r.headers);h.set('Cache-Control','no-store');h.set('X-Robots-Tag','noindex, nofollow');h.set('Content-Security-Policy',"default-src 'self'; img-src 'self' blob:; script-src 'self'; style-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'");h.set('Referrer-Policy','no-referrer');return new Response(r.body,{status:r.status,headers:h});}
+ if(!path.startsWith('/api/')){if(!await authorised(req,env))return new Response(null,{status:303,headers:{...privateHeaders,Location:'/login'}});const r=await env.ASSETS.fetch(req);const h=new Headers(r.headers);h.set('Cache-Control','no-store');h.set('X-Robots-Tag','noindex, nofollow');h.set('Content-Security-Policy',"default-src 'self'; img-src 'self' blob:; script-src 'self'; style-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'");if(path==='/ebay.html'||path==='/ebay')h.set('Content-Security-Policy',"default-src 'self'; img-src 'self' https://jmlenterprisesllc.com; script-src 'self'; style-src 'self' 'unsafe-inline'; connect-src 'self'; frame-src 'self' about:; frame-ancestors 'none'; base-uri 'none'");h.set('Referrer-Policy','no-referrer');return new Response(r.body,{status:r.status,headers:h});}
  if(!await authorised(req,env))return json({error:'Your sign-in expired or is no longer valid. Sign in again to continue.',code:'SESSION_EXPIRED'},401);
  if(path==='/api/status')return json({storage:!!env.PHOTOS,database:!!env.DB,analysis:!!env.OPENAI_API_KEY&&!!env.OPENAI_MODEL,inventory:!!env.INVENTORY_CSV_URL,drive:driveReady(env)});
  if(path==='/api/inventory'){if(!env.INVENTORY_CSV_URL)return json({error:'Inventory connection not configured. Import an inventory CSV instead.'},503);const r=await fetch(env.INVENTORY_CSV_URL);if(!r.ok)return json({error:'Inventory sheet is unavailable. Import its CSV instead.'},502);return new Response(await r.text(),{headers:{'Content-Type':'text/csv','Cache-Control':'no-store'}});}
  if(!env.DB)return json({error:'Database setup required.'},503);
+ if(path.startsWith('/api/ebay/'))return ebayRoute(req,env);
  if(path==='/api/inventory/import'&&req.method==='POST'){
  if(Number(req.headers.get('Content-Length')||0)>1000000)return json({error:'Inventory batch is too large.'},413);
  const {sources}=await req.json();

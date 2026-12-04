@@ -1,0 +1,69 @@
+# eBay Studio pilot
+
+The authenticated eBay workspace is `/ebay.html`. It shares the Studio inventory and Drive photo source but writes only `ebay_drafts`, `ebay_exports`, and `ebay_analysis_locks`. Depop approvals, copy, price and export status are not changed by any eBay endpoint. A Depop-exported SKU may have an eBay draft; an item marked sold or out of stock is excluded.
+
+## Owner-approved defaults
+
+| Inventory grade | eBay condition | Numeric ID |
+| --- | --- | --- |
+| N | New with tags | 1000 |
+| A | Pre-owned - Excellent | 2990 |
+| AB | Pre-owned - Good | 3000 |
+| B | Pre-owned - Fair | 3010 |
+
+These mappings were confirmed by the owner on December 4, 2026. A means like new with little/no wear; AB means some signs of wear; B means visible flaws/heavy wear. Internal grades never appear automatically in buyer copy. The owner can override the eBay condition. Check category-specific eligibility, particularly custom/accessory categories.
+
+Price starts from the Catalogue's `YOUR PRICE`, removing currency formatting but adding no markup. Missing/invalid prices stay blank with a warning; neither RRP nor the Depop listing price is substituted. Free shipping is on by default and appears in the HTML shipping tile, per owner instruction. The seller must select the corresponding free-shipping policy in Seller Hub; description text does not configure a shipping service.
+
+## Workflow and limits
+
+1. Import current inventory through the existing Studio inventory controls. The eBay page reads the saved `items.source`; it does not fetch a different spreadsheet or assume that a cached source is a live inventory feed.
+2. Select SKUs, then reuse the existing per-item photo selection or load matching Drive folders. eBay retains its own photo order. Duplicate folders and unsupported/too-many images receive actionable errors. The existing shared Drive delivery supports 1–8 photos; no image is silently dropped to fit that limit.
+3. Generate one listing per API request using `OPENAI_EBAY_MODEL`, falling back to the existing `OPENAI_MODEL`. No model change or secret is required. Calls use the existing Responses API and strict structured output. Normal generation reuses saved generated drafts; only the explicit replacement action regenerates. Saved source changes and photo changes produce review warnings. Separate analysis locks prevent concurrent eBay calls for a SKU. Revision checks prevent overwriting edits made during generation.
+4. Review/edit title, price, condition, category, body, condition notes, suggested specifics and gallery order. Title length is visible and warned above 80 characters; identifiers are not silently truncated. The generated copy is escaped into the historical CSV's branded HTML. The visual template is fixed; editable fields are text rather than executable HTML. Preview uses an iframe without script or same-origin sandbox permissions. Only the eBay page permits the template's inline styles and original hosted logo.
+5. Save or approve, advancing through the selected inventory. Approval is a review state and can be saved with missing fields. It does not publish. Unsaved edits are saved before navigation, generation, photo loading or export; a save error keeps the edited form intact.
+6. Export any available selection in files of 100. Each row uses `Draft` and `FixedPrice`, preserving all 11 supplied headers and their order, plus the four metadata rows. The old final CSV's short comment row is normalized to the blank template's 11 cells. Missing/invalid optional values never prevent a CSV download; a missing category can still cause eBay to reject that row. Invalid numeric fields and non-Studio photo URLs are left blank and warned. The first file downloads automatically; links remain for every file.
+7. Each successful export is recorded separately and can be downloaded again. Failure to record history does not discard the CSV response. Neither approval nor CSV history means eBay created a draft or published a listing.
+
+The supplied 11-column draft template has no item-specific, shipping, payment, return-policy or location fields. Suggested specifics remain editable review data, and **are not exported as extra untested columns**. Complete them in Seller Hub. A later category-specific template may automate those fields after a successful pilot.
+
+The pilot category menu covers men's sweatshirts/hoodies, jeans, hats, tees, casual button-downs, pants, jackets, sweaters and shorts. The model must have department and item evidence before selecting a menu value. Other departments, ambiguous categories and lots require manual category IDs; no separate lot layout was supplied. Do not treat the historical CSV's category assignments as a validated mapping for every SKU.
+
+## Deployment
+
+This is an extension of the existing Cloudflare Worker, not a new hosting stack. Review the feature branch into `codex/listing-studio`. Preserve the production D1 database binding, existing secrets, Drive root and custom-domain settings. The repository's `wrangler.jsonc` still contains its existing database-ID placeholder; use the actual existing database ID in the deployment configuration. Never deploy that placeholder as a replacement binding.
+
+From an authenticated deployment checkout with the production configuration:
+
+```sh
+cd listing-studio
+npm ci
+npx wrangler d1 migrations apply atlantajake-listings --remote
+npm run deploy
+```
+
+Apply `migrations/0002_ebay.sql` before enabling the page. It only creates eBay tables. It does not rewrite or migrate Depop records. Existing secrets are reused; `OPENAI_EBAY_MODEL` is an optional override, not a required new credential.
+
+Rollback: deploy the previous Worker/assets version. Retain the additive tables and eBay records for recovery; no destructive database rollback is necessary.
+
+## Verification performed
+
+- Node tests use synthetic fixtures, real SQLite with both migrations, actual Worker handlers and full JSDOM UI execution. Coverage includes authentication/CSRF, condition mapping, free shipping, source-price separation, stale revisions, sold filtering, escaped HTML, CSV column alignment/round trip, missing-field export, photo order, Drive-import isolation, generation caching/locking, failed generation/save retention, expired-session recovery and export-history failure.
+- Existing Depop tests run with the eBay tests.
+- Wrangler dry-run bundles the Worker and static assets successfully.
+- No production model calls or API credits were used. Mock model responses do not establish listing quality.
+- Local preview could not be reached from a separate execution call, so no visual browser QA was completed. JSDOM does not validate real-browser CSP/layout.
+- Cloudflare authentication is absent in this execution environment. No production migration, deployment or Seller Hub import was performed.
+
+## Pilot acceptance
+
+Before scaling, select one unsold SKU not already listed on eBay. Review its source/photos and generated copy. Check the public photo URLs without a Studio session: status 200, image content type and actual image bytes rather than a login/viewer page. Upload only its draft CSV, inspect the eBay upload report, and confirm the title, condition, price, rendered desktop/mobile HTML, gallery cover/order, item specifics and free-shipping policy. Then repeat with a crewneck, jeans and a hat. Record actual cleanup and generation usage before choosing a model or batch size for the full catalogue.
+
+## References checked December 4, 2026
+
+- [eBay US condition IDs and category differences](https://developer.ebay.com/api-docs/sell/static/metadata/condition-id-values.html)
+- [Seller Hub draft and image fields](https://pages.ebay.com/sh/reports/help/create-listings-bulk/)
+- [Inventory onboarding guide, page 15: pipe-separated image URLs](https://ir.ebaystatic.com/cr/v/c1/rsc/feeds/v1/guide-inventory-onboarding.pdf)
+- [eBay clothing category reference](https://pages.ebay.com/sellerinformation/growing/categorychanges/clothing.html)
+
+The seller-provided draft CSV and blank template are the export contract. Historical documentation and a valid URL shape do not prove today's marketplace import behavior; the one-row Seller Hub test remains required.
