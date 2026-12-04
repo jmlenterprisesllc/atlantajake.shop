@@ -13,7 +13,7 @@ The authenticated eBay workspace is `/ebay.html`. It shares the Studio inventory
 
 These mappings were confirmed by the owner on December 4, 2026. A means like new with little/no wear; AB means some signs of wear; B means visible flaws/heavy wear. Internal grades never appear automatically in buyer copy. The owner can override the eBay condition. Check category-specific eligibility, particularly custom/accessory categories.
 
-Price starts from the Catalogue's `YOUR PRICE`, removing currency formatting but adding no markup. Missing/invalid prices stay blank with a warning; neither RRP nor the Depop listing price is substituted. Free shipping is on by default and appears in the HTML shipping tile, per owner instruction. The seller must select the corresponding free-shipping policy in Seller Hub; description text does not configure a shipping service.
+Price starts from the Catalogue's `YOUR PRICE`, removing currency formatting but adding no markup. Missing/invalid prices stay blank with a warning; neither RRP nor the Depop listing price is substituted. The owner reconfirmed blank missing prices on December 4; no 20% markup or sale strategy is enabled. Free shipping is on by default and appears in the HTML shipping tile, per owner instruction. The seller must select the corresponding free-shipping policy in Seller Hub; description text does not configure a shipping service.
 
 ## Workflow and limits
 
@@ -35,7 +35,7 @@ This is an extension of the existing Cloudflare Worker, not a new hosting stack.
 
 The three tables in `0002_ebay.sql` were created through the production D1 console on December 4, 2026, and their definitions were read back and verified. No inventory rows were modified. The console operation did not add a Wrangler migration-history entry; the idempotent migration can safely run through Wrangler later to record it.
 
-Cloudflare Builds was connected with owner approval on December 4, 2026, restricted to repository `jmlenterprisesllc/atlantajake.shop`. The pilot production branch is `codex/ebay-listing-studio`, root directory `listing-studio`, build command `npm ci && npm test`, and deploy command `npx wrangler deploy`. Build variable `NODE_VERSION=24` supplies the SQLite test runtime. Preview builds are disabled. Pushing this branch starts tests and deploys only after they pass; the first build and live pilot checks remain to be verified.
+Cloudflare Builds was connected with owner approval on December 4, 2026, restricted to repository `jmlenterprisesllc/atlantajake.shop`. The pilot production branch is `codex/ebay-listing-studio`, root directory `listing-studio`, build command `npm ci && npm test`, and deploy command `npx wrangler deploy`. Build variable `NODE_VERSION=24` supplies the SQLite test runtime. Preview builds are disabled. Pushing this branch starts tests and deploys only after they pass; the first build passed all 122 tests and deployed version `02cf418a-9ffd-44fd-a531-96a284280c53`. The live workspace is https://studio.atlantajake.com/ebay.
 
 From an authenticated deployment checkout with the production configuration:
 
@@ -55,9 +55,10 @@ Rollback: deploy the previous Worker/assets version. Retain the additive tables 
 - Node tests use synthetic fixtures, real SQLite with both migrations, actual Worker handlers and full JSDOM UI execution. Coverage includes authentication/CSRF, condition mapping, free shipping, source-price separation, stale revisions, sold filtering, escaped HTML, CSV column alignment/round trip, missing-field export, photo order, Drive-import isolation, generation caching/locking, failed generation/save retention, expired-session recovery and export-history failure.
 - Existing Depop tests run with the eBay tests.
 - Wrangler dry-run bundles the Worker and static assets successfully.
-- No production model calls or API credits were used. Mock model responses do not establish listing quality.
-- Local preview could not be reached from a separate execution call, so no visual browser QA was completed. JSDOM does not validate real-browser CSP/layout.
-- Cloudflare dashboard sign-in is available, and the production database upgrade is verified. Wrangler CLI authentication is absent. The app deployment, real-browser validation and Seller Hub import remain pending.
+- The live page loaded 1,081 saved inventory rows. Its branded horse logo, cream layout, mobile-width preview and free-shipping tile were checked in a real browser.
+- AJ1060 was loaded from Drive into an eBay-only draft. All four refreshed image URLs returned status 200 and JPEG bytes without authentication. Older saved workers.dev image links may need the same Drive refresh.
+- One real AJ1060 generation exposed internal source commentary and an unsupported department/category assumption. Standard v2 strengthens direct seller voice and evidence-backed category selection; source-commentary and older-standard warnings remain advisory so CSV downloads are still allowed. All 123 local tests pass after this change. A live replacement generation and downloaded CSV check remain pending at this checkpoint.
+- The production database and initial app deployment are verified. Seller Hub import, marketplace photo ingestion and policy settings remain unverified. The supplied draft CSV cannot set shipping policies or item specifics.
 
 ## Pilot acceptance
 

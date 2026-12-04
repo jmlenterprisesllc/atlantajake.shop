@@ -36,6 +36,13 @@ test('Missing details still produce a draft row; unknown prices and unsafe photo
  const rows=parseCSV(core.buildEbayCSV([d],csvTemplate,origin).slice(1));assert.equal(rows.length,6);assert.equal(rows[5][5],'');assert.equal(rows[5][7],'');assert.equal(rows[5][8],'');assert.ok(core.ebayWarnings(d,{source:{}},origin).some(x=>x.includes('Category')));
  assert.equal(core.validPhotoURL({url:photo(1).url+'?x=1'},d.sku,origin),false);assert.equal(core.validPhotoURL(photo(1),'AJ9002',origin),false);
 });
+test('Internal source commentary is flagged until edited without blocking draft CSV export',()=>{
+ const source=item(),d={...core.initialEbayDraft(source),about:'Seller notes it is insanely soft. Streetwear is the listed brand bucket.',evidence:[{fact:'Internal classification',support:'Seller notes'}],flags:[]};
+ assert.ok(core.ebayWarnings(d,source,origin).some(x=>x.includes('internal source commentary')));
+ assert.equal(parseCSV(core.buildEbayCSV([d],csvTemplate,origin).slice(1)).length,6);
+ d.about='An incredibly soft red crewneck with a bold graphic.';
+ assert.ok(!core.ebayWarnings(d,source,origin).some(x=>x.includes('internal source commentary')));
+});
 test('eBay auth, draft save, stale revision and export history operate independently of Depop',async()=>{
  const f=fixture();try{const before=f.depop();assert.equal((await f.call('ebay/items',undefined,undefined,{})).status,401);assert.equal((await f.call('ebay/export',{skus:['AJ9001']},'POST',{Authorization:'Bearer test',Origin:'https://evil.example'})).status,403);
  const d=await f.draft();d.title='Reviewed title';d.about='Edited body';d.approved=true;d.photos.reverse();const saved=await(await f.save(d)).json();assert.equal(saved.revision,1);assert.equal(saved.approved,true);assert.equal((await f.save(d)).status,409);assert.equal(f.depop(),before);

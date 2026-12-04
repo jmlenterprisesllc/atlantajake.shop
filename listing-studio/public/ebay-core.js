@@ -1,5 +1,5 @@
 import {renderEbayHTML} from './ebay-template.js';
-export const EBAY_STANDARD='2026-12-04-ebay-v1';
+export const EBAY_STANDARD='2026-12-04-ebay-v2';
 // Pilot choices, never a blanket department/category conversion from Depop.
 export const EBAY_CATEGORIES=[
  ['155183',"Men's Hoodies & Sweatshirts"],['11483',"Men's Jeans"],['52365',"Men's Hats"],
@@ -25,6 +25,8 @@ export function ebayWarnings(d,item,origin){
  if(!/^[1-9]\d*$/.test(d.quantity))warnings.push('Quantity must be a positive whole number.');
  if(!d.about.trim())warnings.push('About This Piece is empty.');
  if(!d.conditionNotes.trim())warnings.push('Condition Notes are empty.');
+ if(/\b(?:seller(?:[- ]listed|\s+(?:notes|says|states|reports))|brand\s+bucket|listed\s+brand|inventory\s+(?:field|notes?|says)|provided\s+photos)\b/i.test([d.title,d.about,d.conditionNotes].join(' ')))warnings.push('Rewrite internal source commentary as direct buyer-facing description.');
+ if(d.generatedAt&&d.standard!==EBAY_STANDARD)warnings.push('Generated with an older writing standard. Review the copy before approval.');
  if(!d.photos.length)warnings.push('No gallery photos. Add photos in Studio or Seller Hub.');
  if(d.photos.some(p=>!validPhotoURL(p,d.sku,origin)))warnings.push('Unusable photo links are omitted from CSV. Reload photos from Drive.');
  if(d.sourceSnapshot!==sourceSnapshot(item.source))warnings.push('Inventory changed since this draft was saved. Review the source and update the draft.');
