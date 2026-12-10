@@ -63,6 +63,13 @@ test('Generation uses eBay instructions and photo evidence, caches paid calls, a
  await f.call('ebay/analyze',{sku:'AJ9001',revision:d.revision});assert.equal(calls,1);fail=true;assert.equal((await f.call('ebay/analyze',{sku:'AJ9001',revision:d.revision,replace:true})).status,502);assert.deepEqual(await f.draft(),d);assert.equal(f.depop(),before);assert.equal(f.sql.prepare('SELECT count(*) AS n FROM ebay_analysis_locks').get().n,0);
  }finally{globalThis.fetch=original;f.close();}
 });
+test('A department review flag suppresses a contradictory model category but preserves owner choice',async()=>{
+ const f=fixture(),original=globalThis.fetch;
+ globalThis.fetch=async()=>Response.json({status:'completed',output:[{content:[{type:'output_text',text:JSON.stringify({...output,flags:['Confirm department and eBay category.']})}]}]});
+ try{let d=await(await f.call('ebay/analyze',{sku:'AJ9001',revision:0})).json();assert.equal(d.categoryId,'');assert.ok(d.flags.includes('Confirm department and eBay category.'));assert.equal(parseCSV(core.buildEbayCSV([d],csvTemplate,origin).slice(1)).length,6);
+ d.categoryId='155183';d=await(await f.save(d)).json();const regenerated=await(await f.call('ebay/analyze',{sku:'AJ9001',revision:d.revision,replace:true})).json();assert.equal(regenerated.categoryId,'155183');
+ }finally{globalThis.fetch=original;f.close();}
+});
 test('Concurrent generation is locked and an edit during generation cannot be overwritten',async()=>{
  const f=fixture(),original=globalThis.fetch;let started,release;const ready=new Promise(r=>started=r);globalThis.fetch=async()=>{started();await new Promise(r=>release=r);return modelResult();};
  try{const first=f.call('ebay/analyze',{sku:'AJ9001',revision:0});await ready;assert.equal((await f.call('ebay/analyze',{sku:'AJ9001',revision:0})).status,409);const d=await f.draft();d.title='Owner edit';assert.equal((await f.save(d)).status,200);release();assert.equal((await first).status,409);assert.equal((await f.draft()).title,'Owner edit');}finally{globalThis.fetch=original;f.close();}

@@ -1,5 +1,5 @@
 import {renderEbayHTML} from './ebay-template.js';
-export const EBAY_STANDARD='2026-12-04-ebay-v2';
+export const EBAY_STANDARD='2026-12-09-ebay-v3';
 // Pilot choices, never a blanket department/category conversion from Depop.
 export const EBAY_CATEGORIES=[
  ['155183',"Men's Hoodies & Sweatshirts"],['11483',"Men's Jeans"],['52365',"Men's Hats"],

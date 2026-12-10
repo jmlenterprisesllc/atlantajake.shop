@@ -109,7 +109,10 @@ export async function ebayRoute(req,env){
    if(['title','about','conditionNotes','categoryId'].some(k=>typeof output[k]!=='string')||!Array.isArray(output.specifics)||output.specifics.some(p=>typeof p.name!=='string'||typeof p.value!=='string')||!Array.isArray(output.flags)||output.flags.some(v=>typeof v!=='string')||!Array.isArray(output.evidence)||output.evidence.some(p=>typeof p.fact!=='string'||typeof p.support!=='string')||!ebaySchema.properties.categoryId.enum.includes(output.categoryId))throw fail('Generation returned an invalid listing. Your saved draft is retained.',502);
    // Check the shared inventory again after the paid call; never approve stale source facts.
    const latest=await inventory(env,sku);if(sold(latest)||sourceSnapshot(latest.source)!==sourceSnapshot(item.source))throw fail('Inventory changed during generation. The saved draft was retained; review inventory before retrying.',409);
-   const d={...current,title:output.title,about:output.about,conditionNotes:output.conditionNotes,categoryId:current.categoryId||output.categoryId,specifics:output.specifics,evidence:output.evidence,flags:output.flags,photos,approved:false,status:'review',sourceSnapshot:sourceSnapshot(item.source),generatedAt:Date.now(),standard:EBAY_STANDARD,model,usage:result.usage};
+   // A model's own department-review flag must override its conflicting category suggestion.
+   // Retain a category already saved by the owner; generation must not replace review edits.
+   const suggestedCategory=output.flags.some(flag=>/confirm department and ebay category/i.test(flag))?'':output.categoryId;
+   const d={...current,title:output.title,about:output.about,conditionNotes:output.conditionNotes,categoryId:current.categoryId||suggestedCategory,specifics:output.specifics,evidence:output.evidence,flags:output.flags,photos,approved:false,status:'review',sourceSnapshot:sourceSnapshot(item.source),generatedAt:Date.now(),standard:EBAY_STANDARD,model,usage:result.usage};
    return json(await save(env,d,current.revision));
   }finally{await env.DB.prepare('DELETE FROM ebay_analysis_locks WHERE sku=? AND token=?').bind(sku,token).run();}
  }
