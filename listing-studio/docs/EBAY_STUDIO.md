@@ -29,13 +29,17 @@ The supplied 11-column draft template has no item-specific, shipping, payment, r
 
 ## Inventory, copy and category review
 
-The v4 prompt uses the original AtlantaJake writing rules, seller grade corrections, SKU-isolated photo evidence and Depop’s seller title facts. Product-specific guidance prioritizes label codes, graphics, condition, measurements and construction. The model only receives relevant source fields. Price, storage, availability and contact details in administrative columns are excluded. Confirm the action in review when free text contradicts the label. Review flags and evidence stay out of buyer HTML.
+The v5 prompt uses the original AtlantaJake writing rules, seller grade corrections, SKU-isolated photo evidence and Depop’s seller title facts. Product-specific guidance prioritizes label codes, graphics, condition, measurements and construction. The model only receives relevant source fields. Price, storage, availability and contact details in administrative columns are excluded. Confirm the action in review when free text contradicts the label. Review flags and evidence stay out of buyer HTML.
 
 The US category list includes 76 choices. All 11 observed Main Inventory labels route through item and department rules. Shirts may include polos, button shirts or tees. Pants may include jeans or shorts. Accessories range from eyewear to luggage. Adult items default to Men’s per the owner unless there is contrary evidence. Unknown item types, unisex items without a neutral destination, lots and ambiguous jewelry need review. Non-apparel neutral categories use generic new or used codes with grade details in copy. Check eligibility in Seller Hub. Saved category overrides are retained. Category IDs are suggestions, not an online taxonomy lookup. The manual ID field is still supported.
 
 A December 17 offline check covered 1,074 named inventory records. 899 received provisional categories before photographs. Of 313 historical export SKUs, 228 matched the old ID, 41 had different suggestions and 44 needed further evidence. These are coverage counts, not accuracy or acceptance rates. The original generator JavaScript was unavailable. The project spec, master prompts, original CSV and HTML informed this revision.
 
 The tests mock Google and model responses. Before a large rollout, run a small cross-category generation and inspect the real output, photo order, condition, item specifics and Seller Hub import. See [Best Match](https://www.ebay.com/help/selling/listings/listing-tips/best-match-search-results?id=4166) and [item specifics](https://www.ebay.com/sellercenter/listings/item-specifics). The draft template does not transmit the suggested specifics. Copy them from review and complete the marketplace fields before publishing.
+
+## December 17 trial
+
+Three live, unapproved drafts across outerwear, a graphic tee and headwear were generated with 15 Drive photos. Categories, grades, prices and photo counts matched the sheet and selection. The first pass omitted a season, confused a graphic name with its maker, and interpreted stitching as possible damage. After manual editing, the three-row download passed the supplied template and gallery checks. No marketplace upload was performed. The follow-up adds private term and condition checks, distinguishes one-size shorthand, and preserves curated galleries. Verify those prompt changes on fresh examples before a large batch.
 
 ## Deployment
 

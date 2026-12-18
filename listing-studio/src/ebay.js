@@ -115,7 +115,13 @@ export async function ebayRoute(req,env){
   if(!driveReady(env))throw fail('Drive connection is not configured.',503);
   const current=await draftFor(env,item);if(revision!==current.revision)throw fail('Draft changed. Reload before loading photos.',409);
   const picker=path==='/api/ebay/gallery';
-  let photos=await loadDrivePhotos(env,sku,folderId,u.origin,picker||fileIds?64:8);
+  // Keep a curated set across bulk reloads. Explicit picker changes replace that set.
+  const keepSelection=!picker&&!fileIds&&(current.photoSelection||current.generatedAt)&&current.photos.length&&current.photos.every(p=>p.provider==='drive');
+  let photos=await loadDrivePhotos(env,sku,folderId,u.origin,picker||fileIds||keepSelection?64:8);
+  if(keepSelection){
+   photos=current.photos.map(old=>photos.find(p=>p.fileId===old.fileId));
+   if(photos.some(p=>!p))throw fail('A selected photo is missing. Open this item and choose Drive photos again.');
+  }
   if(picker)return json(photos);
   if(fileIds){
    if(!Array.isArray(fileIds)||!fileIds.length||fileIds.length>8||new Set(fileIds).size!==fileIds.length||fileIds.some(id=>!photos.some(p=>p.fileId===id)))throw fail('Choose 1–8 different photos from this SKU folder.');
@@ -123,8 +129,8 @@ export async function ebayRoute(req,env){
   }
   // Retain the chosen gallery order when the same files are reloaded.
   const rank=new Map(current.photos.map((p,i)=>[p.fileId,i]));photos.sort((a,b)=>(rank.get(a.fileId)??999)-(rank.get(b.fileId)??999));
-  if(JSON.stringify(photos)===JSON.stringify(current.photos))return json(current);
-  return json(await save(env,{...current,photos,approved:false,status:'review',flags:current.title?[...new Set([...current.flags,'Photos changed. Review the existing copy against the new gallery.'])]:current.flags},current.revision));
+  if(JSON.stringify(photos)===JSON.stringify(current.photos)&&(!fileIds||current.photoSelection))return json(current);
+  return json(await save(env,{...current,photos,photoSelection:!!(fileIds||keepSelection),approved:false,status:'review',flags:current.title?[...new Set([...current.flags,'Photos changed. Review the existing copy against the new gallery.'])]:current.flags},current.revision));
  }
  if(path==='/api/ebay/analyze'&&req.method==='POST'){
   const {sku,replace=false,revision}=await body(req);if(!skuOK(sku)||typeof replace!=='boolean')throw fail('Invalid analysis request.');

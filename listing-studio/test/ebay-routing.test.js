@@ -61,3 +61,23 @@ test('Weak or inaccurate copy, unknown stock and non-apparel conditions have spe
  for(const re of [/shorthand/,/generic sales/,/Verify claims/,/1980/,/availability/])assert.match(warnings,re);
  assert.ok(sold({source:{'In Stock':' SOLD! '}}));
 });
+
+test('Preserve a distinct artwork spelling, explicit season and construction details during review',()=>{
+ const item={sku:'AJ9008',source:{...source('Shirts','Artist Lane Map® T-shirt SS23 | single stitch'),Brand:'Artist Lang','Size/Shape':'L'}};
+ const brief=listingBrief(item.source);
+ assert.deepEqual(brief.titleFacts.marks,['Lane Map']);assert.deepEqual(brief.titleFacts.seasons,['SS23']);assert.equal(brief.titleFacts.singleStitch,true);
+ const draft={...initialEbayDraft(item),title:'Artist Lang Tee',about:'Printed crewneck tee.',conditionNotes:'Stitch marks or residue on sleeve.'};
+ const warnings=()=>ebayWarnings(draft,item,'https://studio.example').join(' ');
+ for(const pattern of [/Lane Map/,/season code/,/single-stitch/,/uncertain wear/,/inventory size L/])assert.match(warnings(),pattern);
+ draft.title='Artist Lang Lane Map Graphic T-Shirt SS23 L Single Stitch';draft.conditionNotes='Pre-owned in good condition.';
+ assert.doesNotMatch(warnings(),/Lane Map|season code|single-stitch|uncertain wear|inventory size L/);
+});
+
+test('One Size and OS match, while decimal sizes and adjacent letters remain distinct',()=>{
+ const item={sku:'AJ9009',source:{...source('Accessories','Rose cap'),'Size/Shape':'OS'}};
+ const draft={...initialEbayDraft(item),title:'Rose Cap',about:'One size.',specifics:[{name:'Size',value:'One Size'}]};
+ const check=()=>ebayWarnings(draft,item,'https://studio.example').join(' ');
+ assert.doesNotMatch(check(),/inventory size|suggested size/);
+ draft.specifics=[];draft.about='Size OS.';assert.doesNotMatch(check(),/inventory size/);
+ item.source['Size/Shape']='9';draft.about='Size 9.5.';assert.match(check(),/inventory size 9/);
+});

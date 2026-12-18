@@ -128,6 +128,8 @@ test('eBay Drive import preserves Depop and selected gallery order; excess image
  assert.equal((await f.call('ebay/photos',{...args,fileIds:[gallery[0].fileId,gallery[0].fileId]})).status,400);
  const picked=await(await f.call('ebay/photos',{...args,fileIds:[gallery[4].fileId,gallery[8].fileId]})).json();
  assert.deepEqual(picked.photos.map(p=>p.fileId),[gallery[4].fileId,gallery[8].fileId]);
+ const repeated=await(await f.call('ebay/photos',{...args,revision:picked.revision})).json();
+ assert.deepEqual(repeated.photos,picked.photos);assert.equal(repeated.revision,picked.revision);
  assert.equal(f.depop(),before);}finally{globalThis.fetch=original;f.close();}
 });
 

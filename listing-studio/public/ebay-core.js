@@ -1,7 +1,7 @@
 import {renderEbayHTML} from './ebay-template.js';
 import {categoryPlan,EBAY_CATEGORIES,genericCondition} from './ebay-categories.js';
 export {categoryPlan,EBAY_CATEGORIES,genericCondition};
-export const EBAY_STANDARD='2026-12-17-ebay-v4';
+export const EBAY_STANDARD='2026-12-17-ebay-v5';
 export const EBAY_CONDITIONS=[['1000','New with tags'],['1500','New without tags'],['1750','New with defects'],['2990','Pre-owned - Excellent'],['3000','Pre-owned - Good'],['3010','Pre-owned - Fair']];
 export const GRADE_CONDITIONS={N:'1000',A:'2990',AB:'3000',B:'3010'};
 export const sourceSnapshot=source=>JSON.stringify(Object.fromEntries(Object.entries(source||{}).sort(([a],[b])=>a.localeCompare(b))));
@@ -17,6 +17,16 @@ export function initialEbayDraft(item){
 export function validPhotoURL(photo,sku,origin){
  try{const u=new URL(photo.url);return u.protocol==='https:'&&u.origin===origin&&!u.search&&!u.hash&&new RegExp('^/photos/(?:'+sku+'/[a-f0-9]{64}\\.jpg|drive/'+sku+'/[A-Za-z0-9_-]{10,200}/[a-f0-9]{64}/image\\.(?:jpg|png|webp))$').test(u.pathname);}catch{return false;}
 }
+// Seller text and printed names may deliberately differ from the manufacturer.
+export function identityTerms(source={}){
+ const name=String(source['Item Name']||'');
+ const all=[name,source['Description/Details'],source['Additional Info']].filter(Boolean).join(' ');
+ const seasons=[...new Set((name.match(/\b(?:SS|FW|AW)\s?(?:20)?\d{2}\b/gi)||[]).map(code=>code.toUpperCase().replace(' ','')))];
+ const marks=[...name.matchAll(/(?:^|[^\p{L}\d])([\p{L}\d'’-]+(?:\s+[\p{L}\d'’-]+)?)[®™]/gu)].map(m=>m[1]);
+ const singleStitch=/\bsingle[- ]stitch(?:ed)?\b/i.test(all)&&!/\b(?:not|no)\s+single[- ]stitch/i.test(all);
+ return {seasons,marks,singleStitch};
+}
+const normalizeSize=s=>String(s||'').toLowerCase().replace(/\b(?:os|o\/s|osfa|one[- ]size(?: fits all)?)\b/g,'onesize').replace(/(\d)\.(?=\d)/g,'$1decimal').replace(/[^a-z0-9]+/g,' ').trim();
 export function ebayWarnings(d,item,origin){
  const warnings=[];
  const plan=categoryPlan(item.source);
@@ -32,6 +42,11 @@ export function ebayWarnings(d,item,origin){
  if(d.about.trim()&&d.about.trim().split(/\s+/).length<12)warnings.push('Add a distinguishing design, construction or fit detail when available.');
  if(d.title&&/\bvintage\b/i.test(facts)&&!/\bvintage[ -](?:inspired|style|look)\b/i.test(facts)&&!/\bvintage\b/i.test(d.title))warnings.push('Seller marked this item vintage. Check the title.');
  if(d.title&&d.about){
+  const terms=identityTerms(item.source);
+  for(const code of terms.seasons)if(!d.title.replace(/\s/g,'').toUpperCase().includes(code))warnings.push('Check missing season code in the title: '+code+'.');
+  for(const mark of terms.marks)if(!copy.toLowerCase().includes(mark.toLowerCase()))warnings.push('Verify artwork wording against the seller text: '+mark+'. Keep it distinct from the brand.');
+  if(terms.singleStitch&&!/\bsingle[- ]stitch/i.test(copy))warnings.push('Check the single-stitch detail from the inventory.');
+  if(/\b(?:stitch marks|residue or|no other (?:specific )?flaws|possible damage|appears to|may be)\b/i.test(d.conditionNotes))warnings.push('Check uncertain wear claims against the photos. Keep unresolved questions in review.');
   const missing=[...new Set(facts.match(/\b(?:19|20)\d\d\b/g)||[])].filter(y=>!copy.includes(y));
   if(missing.length)warnings.push('Check omitted date or number from the inventory: '+missing.join(', '));
   for(const [pattern,word] of [[/\bdry rot\b/i,'dry rot'],[/\b(?:stain|staining|stains|stained)\b/i,'staining'],[/\bholes?\b/i,'holes'],[/\b(?:cut collar|collar cut)\b/i,'cut collar'],[/\b(?:soft|softness)\b/i,'softness'],[/\b(?:repair(?:s|ed)?|torn|tear|ripped|rip)\b/i,'damage or repairs'],[/\b(?:cropped|altered|hemmed)\b/i,'alteration'],[/\b(?:fading|faded)\b/i,'fading']]){
@@ -44,10 +59,10 @@ export function ebayWarnings(d,item,origin){
   const specific=k=>d.specifics.find(p=>k.test(p.name))?.value;
   const code=specific(/^(style code|mpn|model number)$/i);
   if(code&&!/does not apply|unknown/i.test(code)&&!d.title.toLowerCase().includes(code.toLowerCase()))warnings.push('Check whether the title should include the model or style code '+code+'.');
-  const includesSize=(' '+copy.toLowerCase().replace(/[^a-z0-9.]+/g,' ')+' ').includes(' '+statedSize.toLowerCase().replace(/[^a-z0-9.]+/g,' ')+' ');
-  if(statedSize&&!includesSize&&!d.specifics.some(p=>/size/i.test(p.name)&&p.value.includes(statedSize)))warnings.push('Check inventory size '+statedSize+' against this draft.');
+  const hasSize=v=>(' '+normalizeSize(v)+' ').includes(' '+normalizeSize(statedSize)+' ');
+  if(statedSize&&!hasSize(copy)&&!d.specifics.some(p=>/size/i.test(p.name)&&hasSize(p.value)))warnings.push('Check inventory size '+statedSize+' against this draft.');
   const tagged=specific(/^size$/i);
-  if(tagged&&statedSize&&tagged.toLowerCase()!==statedSize.toLowerCase())warnings.push('Check suggested size '+tagged+' against inventory size '+statedSize+'.');
+  if(tagged&&statedSize&&normalizeSize(tagged)!==normalizeSize(statedSize))warnings.push('Check suggested size '+tagged+' against inventory size '+statedSize+'.');
   if(d.generatedAt&&!d.specifics.length)warnings.push('Check missing item specifics before import.');
  }
  if(!d.title.trim())warnings.push('Title is missing.');
