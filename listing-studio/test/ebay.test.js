@@ -198,6 +198,11 @@ test('The eBay entry point returns to eBay after login and ignores external redi
   const login=await signIn('/auth/login?next=/ebay');
   assert.equal(login.headers.get('Location'),'/ebay');
   assert.equal((await signIn('/auth/login?next=https://other.example')).headers.get('Location'),'/');
+  assert.equal((await open('/hub')).headers.get('Location'),'/login?next=/hub');
+  assert.equal((await signIn('/auth/login?next=/hub')).headers.get('Location'),'/hub');
+  const hub=new JSDOM(await readFile(new URL('../public/hub.html',import.meta.url),'utf8'));
+  assert.deepEqual([...hub.window.document.querySelectorAll('nav a')].map(a=>a.getAttribute('href')),['/','/ebay']);
+  hub.window.close();
   assert.doesNotMatch(html,/Depop|href="\/"/i);
  }finally{f.close();}
 });

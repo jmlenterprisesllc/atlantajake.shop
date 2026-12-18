@@ -1,6 +1,6 @@
 # eBay Studio
 
-The authenticated eBay workspace is `/ebay.html`. It reads Main Inventory and the Drive photo source directly but writes only `ebay_catalogue`, `ebay_drafts`, `ebay_exports`, and `ebay_analysis_locks`. Depop approvals, copy, price and export status are not changed by any eBay endpoint. A Depop-exported SKU may have an eBay draft; an item marked sold or out of stock is excluded.
+The optional /hub page links to the original Depop workspace at / and the independent eBay workflow. The authenticated eBay workspace is `/ebay.html`. It reads Main Inventory and the Drive photo source directly but writes only `ebay_catalogue`, `ebay_drafts`, `ebay_exports`, and `ebay_analysis_locks`. Depop approvals, copy, price and export status are not changed by any eBay endpoint. A Depop-exported SKU may have an eBay draft; an item marked sold or out of stock is excluded.
 
 ## Owner-approved defaults
 
