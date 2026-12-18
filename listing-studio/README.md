@@ -88,3 +88,7 @@ The browser remembers the SKU range, checked items, search and current review SK
 When a session expires during a request, the studio asks for the existing Studio password in a dialog and retries that request once after successful sign-in. Cancel keeps the review and edits on screen without marking the item saved. Passwords are cleared from the dialog and are never saved in browser storage. The existing four-hour secure HttpOnly session and cross-site checks remain in force.
 
 Generation instructions require concrete garment details, prohibit promotional filler and private condition grades in customer copy, and include a same-response self-edit. Advisory copy checks flag common filler and grade leaks without blocking owner approval or rewriting saved drafts. Actual graphic/brand text such as Monster Energy remains valid. No extra model request is added.
+
+## eBay workspace
+
+The separate `/ebay.html` workspace shares inventory and Drive delivery while retaining eBay-specific drafts, reviews and export history. It preserves the seller's branded HTML and 11-column draft CSV. Owner-approved condition mappings, unchanged `YOUR PRICE`, and free-shipping copy are built in. Missing fields produce review notes without blocking draft CSV download. See [eBay Studio pilot](docs/EBAY_STUDIO.md) for the additive D1 migration, deployment steps, template limits and the required one-row Seller Hub verification before scaling.
