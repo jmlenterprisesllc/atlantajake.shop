@@ -1,4 +1,4 @@
-import {combine,refreshCatalogue,snapshot} from './ebay-catalogue.js';
+import {refreshCatalogue,snapshot} from './ebay-catalogue.js';
 import {categoryPlan,recommendedCategory} from '../public/ebay-categories.js';
 import {driveReady,drivePhotos} from './drive.js';
 import {initialEbayDraft,ebayWarnings,buildEbayCSV,sourceSnapshot,sold,validPhotoURL,gradeId} from '../public/ebay-core.js';
@@ -10,10 +10,9 @@ async function body(req){const raw=await req.text();if(raw.length>100000)throw f
 async function inventory(env,sku,cache){
  const catalogue=cache===undefined?await snapshot(env):cache;
  const source=catalogue?.items.get(sku);
- if(catalogue&&!source)throw fail('This SKU is no longer in Main Inventory. Reload the catalogue.',409);
- const row=await env.DB.prepare('SELECT data FROM items WHERE sku=?').bind(sku).first();
- if(!row&&!source)throw fail('Refresh inventory for this SKU first.',404);
- return combine(row?JSON.parse(row.data):{},source);
+ if(!catalogue)throw fail('Refresh Main Inventory to load your eBay catalogue.',409);
+ if(!source)throw fail('This SKU is no longer in Main Inventory. Reload the catalogue.',409);
+ return {sku,source};
 }
 function restore(item,row){
  if(!row)return initialEbayDraft(item);
@@ -80,10 +79,10 @@ export async function ebayRoute(req,env){
  const u=new URL(req.url),path=u.pathname;
  if(path==='/api/ebay/refresh'&&req.method==='POST')return json(await refreshCatalogue(req,env));
  if(path==='/api/ebay/items'&&req.method==='GET'){
-  const [catalogue,inventoryRows,draftRows]=await Promise.all([snapshot(env),env.DB.prepare('SELECT data FROM items ORDER BY sku').all(),env.DB.prepare('SELECT data,revision FROM ebay_drafts').all()]);
+  const [catalogue,draftRows]=await Promise.all([snapshot(env),env.DB.prepare('SELECT data,revision FROM ebay_drafts').all()]);
   const drafts=new Map(draftRows.results.map(r=>[JSON.parse(r.data).sku,r]));
-  const saved=new Map(inventoryRows.results.map(r=>{const item=JSON.parse(r.data);return [item.sku,item];}));
-  const items=catalogue?[...catalogue.items.values()].map(source=>combine(saved.get(source.SKU),source)):[...saved.values()].filter(i=>i.source?.['Item Name']?.trim());
+  if(!catalogue)return json([]);
+  const items=[...catalogue.items.values()].map(source=>({sku:source.SKU,source}));
   return json(items.map(item=>{
    const draft=restore(item,drafts.get(item.sku));
    return {sku:item.sku,source:item.source,catalogueUpdated:catalogue?.updated,sold:sold(item),draft,warnings:ebayWarnings(draft,item,u.origin)};
@@ -156,7 +155,7 @@ export async function ebayRoute(req,env){
     output.specifics.some(p=>p.name.length>100||p.value.length>500)||
     output.specifics.length>40||output.about.length>12000||output.conditionNotes.length>12000)
     throw fail('Incomplete copy, unsupported field length or missing evidence. The existing draft was kept.',502);
-   // Check the shared inventory again after the paid call; never approve stale source facts.
+   // Check Main Inventory again after the paid call; never approve stale source facts.
    const latest=await inventory(env,sku);if(sold(latest)||sourceSnapshot(latest.source)!==sourceSnapshot(item.source))throw fail('Inventory changed during generation. The saved draft was retained; review inventory before retrying.',409);
    const suggestedCategory=recommendedCategory(categoryPlan(item.source),output);
    const categoryId=lockedCategory?current.categoryId:suggestedCategory;

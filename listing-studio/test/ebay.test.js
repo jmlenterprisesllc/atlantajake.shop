@@ -21,6 +21,9 @@ const payload=d=>({...d,photoOrder:d.photos.map(p=>p.url)});
 function fixture(){
  const sql=new DatabaseSync(':memory:');sql.exec(migration1+migration2+migration2);
  const seed=item();sql.prepare('INSERT INTO items VALUES(?,?,?)').run(seed.sku,JSON.stringify(seed),1);
+ sql.exec('CREATE TABLE ebay_catalogue(id INTEGER PRIMARY KEY, data TEXT, updated INTEGER)');
+ sql.prepare('INSERT INTO ebay_catalogue VALUES(1,?,1)').run(JSON.stringify([seed.source]));
+ sql.prepare('INSERT INTO ebay_drafts VALUES(?,?,1,1)').run(seed.sku,JSON.stringify({...core.initialEbayDraft(seed),categoryEdited:false}));
  let failSave=false;
  const DB={prepare(query){let args=[];const statement={bind(...a){args=a;return statement;},async all(){return {results:sql.prepare(query).all(...args)};},async first(){return sql.prepare(query).get(...args)||null;},async run(){if(failSave&&/^(?:UPDATE|INSERT INTO) ebay_drafts/.test(query))throw Error('Simulated save outage');const result=sql.prepare(query).run(...args);return {meta:{changes:Number(result.changes)}};}};return statement;}};
  const env={ADMIN_TOKEN:'test',DB,OPENAI_API_KEY:'test-not-real',OPENAI_MODEL:'fixture-model',PHOTOS:{head:async()=>true},ASSETS:{fetch:async request=>new URL(request.url).pathname.endsWith('.json')?Response.json(csvTemplate):new Response(html)}};
@@ -45,34 +48,34 @@ test('Internal source commentary is flagged until edited without blocking draft 
 });
 test('eBay auth, draft save, stale revision and export history operate independently of Depop',async()=>{
  const f=fixture();try{const before=f.depop();assert.equal((await f.call('ebay/items',undefined,undefined,{})).status,401);assert.equal((await f.call('ebay/export',{skus:['AJ9001']},'POST',{Authorization:'Bearer test',Origin:'https://evil.example'})).status,403);
- const d=await f.draft();d.title='Reviewed title';d.about='Edited body';d.approved=true;d.photos.reverse();const saved=await(await f.save(d)).json();assert.equal(saved.revision,1);assert.equal(saved.approved,true);assert.equal((await f.save(d)).status,409);assert.equal(f.depop(),before);
+ const d=await f.draft();d.title='Reviewed title';d.about='Edited body';d.approved=true;d.photos.reverse();const saved=await(await f.save(d)).json();assert.equal(saved.revision,2);assert.equal(saved.approved,true);assert.equal((await f.save(d)).status,409);assert.equal(f.depop(),before);
  const result=await(await f.call('ebay/export',{skus:['AJ9001']})).json();assert.equal(result.count,1);assert.equal(result.historySaved,true);assert.equal(parseCSV(result.csv.slice(1))[5][7],d.photos.map(p=>p.url).join('|'));assert.ok(result.warnings.AJ9001.length);assert.equal((await f.draft()).approved,true);assert.equal(f.depop(),before);
  const history=await(await f.call('ebay/exports')).json();assert.equal(history[0].id,result.id);assert.equal(await(await f.call('ebay/exports/'+result.id)).text(),result.csv.replace(/^\uFEFF/,''));
  const bad=await f.draft();bad.photoOrder=['https://evil.example/image.jpg'];assert.equal((await f.call('ebay/items/AJ9001',bad,'PUT')).status,400);
  }finally{f.close();}
 });
 test('Sold inventory blocks generation and excludes CSV rows without marking either platform published',async()=>{
- const f=fixture();try{const row=item();row.source['In Stock']='No';f.sql.prepare('UPDATE items SET data=?').run(JSON.stringify(row));assert.equal((await(await f.call('ebay/items')).json())[0].sold,true);assert.equal((await f.call('ebay/analyze',{sku:'AJ9001',revision:0})).status,409);assert.equal((await f.call('ebay/export',{skus:['AJ9001']})).status,400);}finally{f.close();}
+ const f=fixture();try{const row=item();row.source['In Stock']='No';f.sql.prepare('UPDATE ebay_catalogue SET data=?').run(JSON.stringify([row.source]));assert.equal((await(await f.call('ebay/items')).json())[0].sold,true);assert.equal((await f.call('ebay/analyze',{sku:'AJ9001',revision:1})).status,409);assert.equal((await f.call('ebay/export',{skus:['AJ9001']})).status,400);}finally{f.close();}
 });
 const output={title:'Vintage Red Graphic Crewneck Sweatshirt Size 36',about:'Red graphic crewneck in the supplied size 36.',conditionNotes:'Pre-owned.',categoryId:'155183',specifics:[{name:'Size',value:'36'}],flags:[],evidence:[{fact:'Size 36',support:'Inventory Size/Shape'}]};
 const modelResult=()=>Response.json({status:'completed',output:[{content:[{type:'output_text',text:JSON.stringify(output)}]}],usage:{input_tokens:120,output_tokens:80}});
 test('Generation uses eBay instructions and photo evidence, caches paid calls, and retains saved draft after failure',async()=>{
  const f=fixture(),original=globalThis.fetch;let calls=0,fail=false;
  globalThis.fetch=async(url,options)=>{calls++;assert.equal(url,'https://api.openai.com/v1/responses');const request=JSON.parse(options.body);assert.equal(request.text.format.name,'ebay_listing');assert.equal(request.input[0].content.filter(p=>p.type==='input_image').length,2);assert.match(request.instructions,/at most 80/);return fail?Response.json({status:'incomplete'}):modelResult();};
- try{const before=f.depop();const first=await f.call('ebay/analyze',{sku:'AJ9001',revision:0});assert.equal(first.status,200);let d=await first.json();assert.equal(d.title,output.title);assert.equal(d.price,'40.00');assert.equal(d.conditionId,'3000');assert.equal(d.specifics[0].value,'36');assert.equal(calls,1);
+ try{const before=f.depop();const first=await f.call('ebay/analyze',{sku:'AJ9001',revision:1});assert.equal(first.status,200);let d=await first.json();assert.equal(d.title,output.title);assert.equal(d.price,'40.00');assert.equal(d.conditionId,'3000');assert.equal(d.specifics[0].value,'36');assert.equal(calls,1);
  await f.call('ebay/analyze',{sku:'AJ9001',revision:d.revision});assert.equal(calls,1);fail=true;assert.equal((await f.call('ebay/analyze',{sku:'AJ9001',revision:d.revision,replace:true})).status,502);assert.deepEqual(await f.draft(),d);assert.equal(f.depop(),before);assert.equal(f.sql.prepare('SELECT count(*) AS n FROM ebay_analysis_locks').get().n,0);
  }finally{globalThis.fetch=original;f.close();}
 });
 test('A department review flag suppresses a contradictory model category but preserves owner choice',async()=>{
  const f=fixture(),original=globalThis.fetch;
  globalThis.fetch=async()=>Response.json({status:'completed',output:[{content:[{type:'output_text',text:JSON.stringify({...output,flags:['Confirm department and eBay category.']})}]}]});
- try{let d=await(await f.call('ebay/analyze',{sku:'AJ9001',revision:0})).json();assert.equal(d.categoryId,'');assert.ok(d.flags.includes('Confirm department and eBay category.'));assert.equal(parseCSV(core.buildEbayCSV([d],csvTemplate,origin).slice(1)).length,6);
+ try{let d=await(await f.call('ebay/analyze',{sku:'AJ9001',revision:1})).json();assert.equal(d.categoryId,'');assert.ok(d.flags.includes('Confirm department and eBay category.'));assert.equal(parseCSV(core.buildEbayCSV([d],csvTemplate,origin).slice(1)).length,6);
  d.categoryId='155183';d=await(await f.save(d)).json();const regenerated=await(await f.call('ebay/analyze',{sku:'AJ9001',revision:d.revision,replace:true})).json();assert.equal(regenerated.categoryId,'155183');
  }finally{globalThis.fetch=original;f.close();}
 });
 test('Concurrent generation is locked and an edit during generation cannot be overwritten',async()=>{
  const f=fixture(),original=globalThis.fetch;let started,release;const ready=new Promise(r=>started=r);globalThis.fetch=async()=>{started();await new Promise(r=>release=r);return modelResult();};
- try{const first=f.call('ebay/analyze',{sku:'AJ9001',revision:0});await ready;assert.equal((await f.call('ebay/analyze',{sku:'AJ9001',revision:0})).status,409);const d=await f.draft();d.title='Owner edit';assert.equal((await f.save(d)).status,200);release();assert.equal((await first).status,409);assert.equal((await f.draft()).title,'Owner edit');}finally{globalThis.fetch=original;f.close();}
+ try{const first=f.call('ebay/analyze',{sku:'AJ9001',revision:1});await ready;assert.equal((await f.call('ebay/analyze',{sku:'AJ9001',revision:1})).status,409);const d=await f.draft();d.title='Owner edit';assert.equal((await f.save(d)).status,200);release();assert.equal((await first).status,409);assert.equal((await f.draft()).title,'Owner edit');}finally{globalThis.fetch=original;f.close();}
 });
 async function page(f,storage){
  const dom=new JSDOM(html.replace(/<script[^>]*>.*?<\/script>/gs,''),{url:origin+'/ebay.html',runScripts:'outside-only'}),w=dom.window;let cookie='aj_session='+await session('test'),download;
@@ -118,7 +121,7 @@ test('eBay Drive import preserves Depop and selected gallery order; excess image
  const f=fixture(),original=globalThis.fetch,root='ebayroot0123456789',folder='ebayfolder0123456789',ids=['ebayphoto0123456789','ebayphoto1123456789'];
  const pair=await generateKeyPair('RS256',{extractable:true});Object.assign(f.env,{GOOGLE_SERVICE_ACCOUNT_JSON:JSON.stringify({client_email:'ebay-fixture@example.com',private_key:await exportPKCS8(pair.privateKey)}),DRIVE_ROOT_FOLDER_ID:root,PHOTO_LINK_SECRET:'fixture-only'});let excess=false;
  globalThis.fetch=async(url)=>{url=new URL(url);if(url.hostname==='oauth2.googleapis.com')return Response.json({access_token:'fixture-only',expires_in:3600});if(url.pathname.endsWith('/'+folder))return Response.json({id:folder,name:'AJ9001',mimeType:'application/vnd.google-apps.folder',parents:[root]});if(url.pathname.endsWith('/files'))return Response.json({files:(excess?Array.from({length:9},(_,i)=>'extraphoto123456789'+i):ids).map((id,i)=>({id,name:'IMG_'+i+'.jpg',mimeType:'image/jpeg',md5Checksum:String(i)}))});throw Error('Unexpected fixture route');};
- try{const before=f.depop();let r=await f.call('ebay/photos',{sku:'AJ9001',folderId:folder,revision:0});assert.equal(r.status,200);let d=await r.json();assert.equal(d.photos[0].fileId,ids[0]);assert.equal(f.depop(),before);d.photos.reverse();d=await(await f.save(d)).json();r=await f.call('ebay/photos',{sku:'AJ9001',folderId:folder,revision:d.revision});const reloaded=await r.json();assert.equal(reloaded.photos[0].fileId,ids[1]);assert.equal(reloaded.revision,d.revision);excess=true;r=await f.call('ebay/photos',{sku:'AJ9001',folderId:folder,revision:d.revision});assert.equal(r.status,400);assert.match((await r.json()).error,/found 9/);assert.equal((await f.draft()).photos[0].fileId,ids[1]);
+ try{const before=f.depop();let r=await f.call('ebay/photos',{sku:'AJ9001',folderId:folder,revision:1});assert.equal(r.status,200);let d=await r.json();assert.equal(d.photos[0].fileId,ids[0]);assert.equal(f.depop(),before);d.photos.reverse();d=await(await f.save(d)).json();r=await f.call('ebay/photos',{sku:'AJ9001',folderId:folder,revision:d.revision});const reloaded=await r.json();assert.equal(reloaded.photos[0].fileId,ids[1]);assert.equal(reloaded.revision,d.revision);excess=true;r=await f.call('ebay/photos',{sku:'AJ9001',folderId:folder,revision:d.revision});assert.equal(r.status,400);assert.match((await r.json()).error,/found 9/);assert.equal((await f.draft()).photos[0].fileId,ids[1]);
  const args={sku:'AJ9001',folderId:folder,revision:d.revision};
  const gallery=await(await f.call('ebay/gallery',args)).json();assert.equal(gallery.length,9);
  assert.equal((await f.call('ebay/photos',{...args,fileIds:['foreign-file']})).status,400);
@@ -129,7 +132,7 @@ test('eBay Drive import preserves Depop and selected gallery order; excess image
 });
 
 test('Cancelling sign-in stops the generation batch without opening another password prompt',async()=>{
- const f=fixture();let p;try{const second={...item(),sku:'AJ9002',source:{...item().source,SKU:'AJ9002'},photos:[]};f.sql.prepare('INSERT INTO items VALUES(?,?,?)').run(second.sku,JSON.stringify(second),1);p=await page(f);edit(p,'from','AJ9001');edit(p,'to','AJ9002');p.$('selectRange').click();await p.expire();let prompts=0;p.w.HTMLDialogElement.prototype.showModal=function(){prompts++;this.open=true;};const generating=p.$('generate').onclick();await settle();assert.equal(prompts,1);p.$('sessionCancel').click();await generating;assert.equal(prompts,1);assert.equal(p.$('sessionDialog').open,false);assert.equal(p.$('main').inert,false);assert.equal(f.sql.prepare('SELECT count(*) AS n FROM ebay_drafts').get().n,0);}finally{p?.dom.window.close();f.close();}
+ const f=fixture();let p;try{const second={...item(),sku:'AJ9002',source:{...item().source,SKU:'AJ9002'},photos:[]};f.sql.prepare('UPDATE ebay_catalogue SET data=?').run(JSON.stringify([item().source,second.source]));p=await page(f);edit(p,'from','AJ9001');edit(p,'to','AJ9002');p.$('selectRange').click();await p.expire();let prompts=0;p.w.HTMLDialogElement.prototype.showModal=function(){prompts++;this.open=true;};const generating=p.$('generate').onclick();await settle();assert.equal(prompts,1);p.$('sessionCancel').click();await generating;assert.equal(prompts,1);assert.equal(p.$('sessionDialog').open,false);assert.equal(p.$('main').inert,false);assert.equal(f.sql.prepare('SELECT count(*) AS n FROM ebay_drafts').get().n,1);}finally{p?.dom.window.close();f.close();}
 });
 
 const catalogueCSV='SKU,Item Name,Condition,Category,YOUR PRICE,In Stock\nAJ9001,Vintage crewneck,AB,Crewneck,40,YES\nAJ9002,Air Max sneakers,A,Footwear,,YES\nAJ9003,Trench coat,N,Jackets,45,SOLD!\nAJ9004,,,,,';
@@ -181,4 +184,34 @@ test('Category filters constrain range selections and cannot carry a hidden batc
   const rows=parseCSV((await p.download.text()).replace(/^\uFEFF/,''));assert.equal(rows.length,6);assert.equal(rows[5][1],'AJ9002');
   p.$('inventoryCategory').value='Crewneck';p.$('inventoryCategory').onchange();assert.match(p.$('picked').textContent,/0 selected/);
  }finally{p?.dom.window.close();f.close();}
+});
+
+test('The eBay entry point returns to eBay after login and ignores external redirect targets',async()=>{
+ const f=fixture();
+ try{
+  const open=path=>worker.fetch(new Request(origin+path),f.env);
+  const signIn=path=>worker.fetch(new Request(origin+path,{method:'POST',body:'password=test'}),f.env);
+  const entry=await open('/ebay');
+  assert.equal(entry.headers.get('Location'),'/login?next=/ebay');
+  const form=await (await open(entry.headers.get('Location'))).text();
+  assert.match(form,/action="\/auth\/login\?next=\/ebay"/);
+  const login=await signIn('/auth/login?next=/ebay');
+  assert.equal(login.headers.get('Location'),'/ebay');
+  assert.equal((await signIn('/auth/login?next=https://other.example')).headers.get('Location'),'/');
+  assert.doesNotMatch(html,/Depop|href="\/"/i);
+ }finally{f.close();}
+});
+test('eBay can start, import, review and export with no other marketplace tables',async()=>{
+ const f=fixture();
+ try{
+  f.sql.exec('DROP TABLE items; DROP TABLE ebay_catalogue; DELETE FROM ebay_drafts;');
+  assert.deepEqual(await(await f.call('ebay/items')).json(),[]);
+  assert.equal((await f.call('ebay/export',{skus:['AJ9001']})).status,409);
+  assert.equal((await f.call('ebay/refresh',{source:'csv',csv:catalogueCSV})).status,200);
+  const first=await f.draft();
+  assert.equal(first.revision,0);assert.deepEqual(first.photos,[]);
+  first.title='Standalone test draft';assert.equal((await f.save(first)).status,200);
+  const result=await(await f.call('ebay/export',{skus:['AJ9001','AJ9002','AJ9003']})).json();
+  assert.equal(result.count,2);assert.equal(parseCSV(result.csv.slice(1))[5][3],first.title);
+ }finally{f.close();}
 });

@@ -116,9 +116,9 @@ async function load(){const values=await api('ebay/items');records.clear();for(c
  const filter=$('inventoryCategory'),prior=filter.value;
  filter.innerHTML='<option value="">All categories</option>'+[...new Set(values.map(r=>r.source.Category||'Uncategorized'))].sort().map(label=>'<option>'+esc(label)+'</option>').join('');
  if([...filter.options].some(o=>o.value===prior))filter.value=prior;
- $('catalogueStatus').textContent=(values[0]?.catalogueUpdated?'Main Inventory saved '+new Date(values[0].catalogueUpdated).toLocaleString()+'.':'Using saved Studio inventory.')+' Refresh before each batch. Depop stays unchanged.';
+ $('catalogueStatus').textContent=(values[0]?.catalogueUpdated?'Main Inventory saved '+new Date(values[0].catalogueUpdated).toLocaleString()+'.':'Click Refresh Main Inventory to start.')+' Refresh before each batch.';
  if(!records.has(active)){active='';$('review').innerHTML='<h2>Select an item</h2>';}
- for(const sku of selected)if(!records.has(sku)||records.get(sku).sold)selected.delete(sku);$('connection').textContent='Connected';render();if(records.has(active))review();await history();notice('Loaded '+records.size+' items. Select a SKU range to begin.');}
+ for(const sku of selected)if(!records.has(sku)||records.get(sku).sold)selected.delete(sku);$('connection').textContent='Connected';render();if(records.has(active))review();await history();notice(records.size?'Loaded '+records.size+' items. Select a SKU range to begin.':'Refresh Main Inventory to load your eBay catalogue and saved drafts.');}
 $('reload').onclick=()=>run(async()=>{await saveDirty();await load();});
 async function refreshCatalogue(input){
  await saveDirty();notice('Reading Main Inventory…');const result=await api('ebay/refresh',input);await load();

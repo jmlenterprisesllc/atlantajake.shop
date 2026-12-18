@@ -59,6 +59,3 @@ export async function snapshot(env){
  if(!row)return null;
  return {updated:row.updated,items:new Map(JSON.parse(row.data).map(s=>[s.SKU,s]))};
 }
-export function combine(item,source){
- return source?{...item,sku:source.SKU,source}:item;
-}

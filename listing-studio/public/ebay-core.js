@@ -55,7 +55,7 @@ export function ebayWarnings(d,item,origin){
  if(!/^\d+$/.test(d.categoryId))warnings.push('Category is required for eBay draft import.');
  else if(!EBAY_CATEGORIES.some(([id])=>id===d.categoryId))warnings.push('Custom category: check its required specifics and allowed conditions in Seller Hub.');
  if(!EBAY_CONDITIONS.some(([id])=>id===d.conditionId))warnings.push('Select a category-appropriate eBay condition; unrecognized grades require review.');
- if(!/^\d+(?:\.\d{1,2})?$/.test(d.price)||Number(d.price)<=0)warnings.push('Enter a positive eBay price. No RRP or Depop markup is substituted.');
+ if(!/^\d+(?:\.\d{1,2})?$/.test(d.price)||Number(d.price)<=0)warnings.push('Enter a positive eBay price. Missing catalogue prices stay blank.');
  if(!/^[1-9]\d*$/.test(d.quantity))warnings.push('Quantity must be a positive whole number.');
  if(!d.about.trim())warnings.push('About This Piece is empty.');
  if(!d.conditionNotes.trim())warnings.push('Condition Notes are empty.');
