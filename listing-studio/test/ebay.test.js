@@ -79,7 +79,7 @@ async function page(f,storage){
  Object.assign(w,{structuredClone,Blob,core,template,fetch:async(path,options={})=>{const r=await worker.fetch(new Request(new URL(path,w.location.href),{...options,headers:{...options.headers,Cookie:cookie}}),f.env);if(r.headers.has('Set-Cookie'))cookie=r.headers.get('Set-Cookie').split(';')[0];return r;}});
  w.HTMLDialogElement.prototype.showModal=function(){this.open=true;};w.HTMLDialogElement.prototype.close=function(){this.open=false;};w.URL.createObjectURL=blob=>{download=blob;return 'blob:download';};w.URL.revokeObjectURL=()=>{};w.HTMLAnchorElement.prototype.click=function(){};
  if(storage)w.localStorage.setItem('atlantajake-ebay-review',storage);
- const source=app.replace(/^import .*?;\n/gm,'').replace("const $=",'const {EBAY_CATEGORIES,EBAY_CONDITIONS,ebayWarnings}=window.core;const {renderEbayHTML,escapeHTML:esc}=window.template;const $=');
+ const source=app.replace(/^import .*?;\n/gm,'').replace("const $=",'const {EBAY_CATEGORIES,EBAY_CONDITIONS,ebayWarnings,categoryPlan,genericCondition,gradeId,sourceSnapshot}=window.core;const {renderEbayHTML,escapeHTML:esc}=window.template;const $=');
  await w.eval('(async()=>{'+source+'})()');return {dom,w,$:id=>w.document.getElementById(id),get download(){return download;},async expire(){cookie='aj_session='+await session('test',Date.now()-5*60*60*1000);}};
 }
 const settle=async()=>{for(let i=0;i<10;i++)await new Promise(r=>setImmediate(r));};
@@ -91,7 +91,7 @@ test('Full eBay DOM flow preserves edits on failed save, signs in again, approve
  await p.expire();const saving=p.$('approve').onclick();await settle();assert.equal(p.$('sessionDialog').open,true);p.$('sessionPassword').value='test';await p.$('sessionForm').onsubmit(new p.w.Event('submit'));await saving;
  assert.equal((await f.draft()).approved,true);assert.equal((await f.draft()).price,'42.50');
  await p.w.document.querySelector('[data-move="1"][data-direction="-1"]').onclick();assert.equal((await f.draft()).approved,false);assert.equal((await f.draft()).photos[0].url,photo(2).url);
- await p.$('export').onclick();assert.ok(p.download);const rows=parseCSV((await p.download.text()).replace(/^\uFEFF/,''));assert.equal(rows[5][0],'Draft');assert.equal(rows[5][3],'Vintage "Red", Crewneck');assert.equal(rows[5][5],'42.50');assert.match(p.$('downloads').textContent,/Category is required/);assert.equal(f.depop(),before);
+ await p.$('export').onclick();assert.ok(p.download);const rows=parseCSV((await p.download.text()).replace(/^\uFEFF/,''));assert.equal(rows[5][0],'Draft');assert.equal(rows[5][3],'Vintage "Red", Crewneck');assert.equal(rows[5][5],'42.50');assert.equal(rows[5][2],'155183');assert.match(p.$('downloads').textContent,/adult default/);assert.equal(f.depop(),before);
  const storage=p.w.localStorage.getItem('atlantajake-ebay-review');p.dom.window.close();p=await page(f,storage);assert.equal(p.$('ebayTitle').value,'Vintage "Red", Crewneck');assert.equal(p.w.document.querySelectorAll('#items input:checked').length,1);
  }finally{p?.dom.window.close();f.close();}
 });
@@ -118,9 +118,67 @@ test('eBay Drive import preserves Depop and selected gallery order; excess image
  const f=fixture(),original=globalThis.fetch,root='ebayroot0123456789',folder='ebayfolder0123456789',ids=['ebayphoto0123456789','ebayphoto1123456789'];
  const pair=await generateKeyPair('RS256',{extractable:true});Object.assign(f.env,{GOOGLE_SERVICE_ACCOUNT_JSON:JSON.stringify({client_email:'ebay-fixture@example.com',private_key:await exportPKCS8(pair.privateKey)}),DRIVE_ROOT_FOLDER_ID:root,PHOTO_LINK_SECRET:'fixture-only'});let excess=false;
  globalThis.fetch=async(url)=>{url=new URL(url);if(url.hostname==='oauth2.googleapis.com')return Response.json({access_token:'fixture-only',expires_in:3600});if(url.pathname.endsWith('/'+folder))return Response.json({id:folder,name:'AJ9001',mimeType:'application/vnd.google-apps.folder',parents:[root]});if(url.pathname.endsWith('/files'))return Response.json({files:(excess?Array.from({length:9},(_,i)=>'extraphoto123456789'+i):ids).map((id,i)=>({id,name:'IMG_'+i+'.jpg',mimeType:'image/jpeg',md5Checksum:String(i)}))});throw Error('Unexpected fixture route');};
- try{const before=f.depop();let r=await f.call('ebay/photos',{sku:'AJ9001',folderId:folder,revision:0});assert.equal(r.status,200);let d=await r.json();assert.equal(d.photos[0].fileId,ids[0]);assert.equal(f.depop(),before);d.photos.reverse();d=await(await f.save(d)).json();r=await f.call('ebay/photos',{sku:'AJ9001',folderId:folder,revision:d.revision});const reloaded=await r.json();assert.equal(reloaded.photos[0].fileId,ids[1]);assert.equal(reloaded.revision,d.revision);excess=true;r=await f.call('ebay/photos',{sku:'AJ9001',folderId:folder,revision:d.revision});assert.equal(r.status,400);assert.match((await r.json()).error,/found 9/);assert.equal((await f.draft()).photos[0].fileId,ids[1]);assert.equal(f.depop(),before);}finally{globalThis.fetch=original;f.close();}
+ try{const before=f.depop();let r=await f.call('ebay/photos',{sku:'AJ9001',folderId:folder,revision:0});assert.equal(r.status,200);let d=await r.json();assert.equal(d.photos[0].fileId,ids[0]);assert.equal(f.depop(),before);d.photos.reverse();d=await(await f.save(d)).json();r=await f.call('ebay/photos',{sku:'AJ9001',folderId:folder,revision:d.revision});const reloaded=await r.json();assert.equal(reloaded.photos[0].fileId,ids[1]);assert.equal(reloaded.revision,d.revision);excess=true;r=await f.call('ebay/photos',{sku:'AJ9001',folderId:folder,revision:d.revision});assert.equal(r.status,400);assert.match((await r.json()).error,/found 9/);assert.equal((await f.draft()).photos[0].fileId,ids[1]);
+ const args={sku:'AJ9001',folderId:folder,revision:d.revision};
+ const gallery=await(await f.call('ebay/gallery',args)).json();assert.equal(gallery.length,9);
+ assert.equal((await f.call('ebay/photos',{...args,fileIds:['foreign-file']})).status,400);
+ assert.equal((await f.call('ebay/photos',{...args,fileIds:[gallery[0].fileId,gallery[0].fileId]})).status,400);
+ const picked=await(await f.call('ebay/photos',{...args,fileIds:[gallery[4].fileId,gallery[8].fileId]})).json();
+ assert.deepEqual(picked.photos.map(p=>p.fileId),[gallery[4].fileId,gallery[8].fileId]);
+ assert.equal(f.depop(),before);}finally{globalThis.fetch=original;f.close();}
 });
 
 test('Cancelling sign-in stops the generation batch without opening another password prompt',async()=>{
  const f=fixture();let p;try{const second={...item(),sku:'AJ9002',source:{...item().source,SKU:'AJ9002'},photos:[]};f.sql.prepare('INSERT INTO items VALUES(?,?,?)').run(second.sku,JSON.stringify(second),1);p=await page(f);edit(p,'from','AJ9001');edit(p,'to','AJ9002');p.$('selectRange').click();await p.expire();let prompts=0;p.w.HTMLDialogElement.prototype.showModal=function(){prompts++;this.open=true;};const generating=p.$('generate').onclick();await settle();assert.equal(prompts,1);p.$('sessionCancel').click();await generating;assert.equal(prompts,1);assert.equal(p.$('sessionDialog').open,false);assert.equal(p.$('main').inert,false);assert.equal(f.sql.prepare('SELECT count(*) AS n FROM ebay_drafts').get().n,0);}finally{p?.dom.window.close();f.close();}
+});
+
+const catalogueCSV='SKU,Item Name,Condition,Category,YOUR PRICE,In Stock\nAJ9001,Vintage crewneck,AB,Crewneck,40,YES\nAJ9002,Air Max sneakers,A,Footwear,,YES\nAJ9003,Trench coat,N,Jackets,45,SOLD!\nAJ9004,,,,,';
+test('Catalogue refresh isolates Depop, validates the full file and preserves reviewed edits across stock changes',async()=>{
+ const f=fixture(),refresh=csv=>f.call('ebay/refresh',{source:'csv',csv});
+ try{
+  const before=f.depop();
+  assert.equal((await refresh(catalogueCSV)).status,200);
+  const rows=await(await f.call('ebay/items')).json();
+  assert.equal(rows.length,3);assert.equal(rows[1].draft.categoryId,'15709');assert.equal(rows[1].draft.price,'');assert.ok(rows[2].sold);
+  assert.equal(rows[0].draft.photos.length,2);
+  const draft=rows[0].draft;draft.price='51';draft.title='Seller edit';draft.approved=true;
+  assert.equal((await f.save(draft)).status,200);
+  assert.equal((await refresh(catalogueCSV+'\nAJ9001,Duplicate,A,Jackets,,YES')).status,400);
+  assert.equal((await refresh('SKU,Item Name\nAJ9,Foo')).status,400);
+  assert.equal((await f.draft()).approved,true);
+  await refresh(catalogueCSV.replace('40,YES','50,YES'));
+  const changed=await f.draft();assert.equal(changed.price,'51');assert.equal(changed.approved,false);assert.equal(changed.title,'Seller edit');
+  await refresh(catalogueCSV.replace('40,YES','40,SOLD!'));
+  const result=await(await f.call('ebay/export',{skus:['AJ9001','AJ9002','AJ9003']})).json();
+  assert.equal(result.count,1);assert.equal(parseCSV(result.csv.slice(1))[5][1],'AJ9002');assert.equal(f.depop(),before);
+ }finally{f.close();}
+});
+test('Direct Google refresh requests only the named tab and does not lose inventory on errors',async()=>{
+ const f=fixture(),original=globalThis.fetch,pair=await generateKeyPair('RS256',{extractable:true});
+ Object.assign(f.env,{EBAY_SHEET_ID:'fixture-sheet',GOOGLE_SERVICE_ACCOUNT_JSON:JSON.stringify({client_email:'catalogue@example.com',private_key:await exportPKCS8(pair.privateKey)})});
+ let status=200,seen='';
+ globalThis.fetch=async(url,options)=>{
+  const u=new URL(url);
+  if(u.hostname==='oauth2.googleapis.com')return Response.json({access_token:'fixture',expires_in:3600});
+  assert.equal(options.headers.Authorization,'Bearer fixture');
+  if(u.hostname==='www.googleapis.com'){assert.equal(u.searchParams.get('mimeType'),'text/csv');return new Response(catalogueCSV);}
+  seen=decodeURIComponent(u.pathname);return Response.json({values:parseCSV(catalogueCSV)},{status});
+ };
+ try{
+  const refresh=()=>f.call('ebay/refresh',{source:'google'});
+  assert.equal((await refresh()).status,200);assert.ok(seen.endsWith("/fixture-sheet/values/'Main Inventory'!A:N"));
+  status=403;assert.equal((await refresh()).status,200);
+  status=404;assert.equal((await refresh()).status,502);assert.equal((await(await f.call('ebay/items')).json()).length,3);
+ }finally{globalThis.fetch=original;f.close();}
+});
+test('Category filters constrain range selections and cannot carry a hidden batch to another category',async()=>{
+ const f=fixture();let p;
+ try{
+  await f.call('ebay/refresh',{source:'csv',csv:catalogueCSV});p=await page(f);
+  p.$('inventoryCategory').value='Footwear';p.$('inventoryCategory').onchange();
+  edit(p,'from','AJ9001');edit(p,'to','AJ9004');p.$('selectRange').click();
+  assert.match(p.$('picked').textContent,/1 selected/);await p.$('export').onclick();
+  const rows=parseCSV((await p.download.text()).replace(/^\uFEFF/,''));assert.equal(rows.length,6);assert.equal(rows[5][1],'AJ9002');
+  p.$('inventoryCategory').value='Crewneck';p.$('inventoryCategory').onchange();assert.match(p.$('picked').textContent,/0 selected/);
+ }finally{p?.dom.window.close();f.close();}
 });

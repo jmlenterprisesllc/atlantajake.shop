@@ -1,6 +1,6 @@
-# eBay Studio pilot
+# eBay Studio
 
-The authenticated eBay workspace is `/ebay.html`. It shares the Studio inventory and Drive photo source but writes only `ebay_drafts`, `ebay_exports`, and `ebay_analysis_locks`. Depop approvals, copy, price and export status are not changed by any eBay endpoint. A Depop-exported SKU may have an eBay draft; an item marked sold or out of stock is excluded.
+The authenticated eBay workspace is `/ebay.html`. It shares the Studio inventory and Drive photo source but writes only `ebay_catalogue`, `ebay_drafts`, `ebay_exports`, and `ebay_analysis_locks`. Depop approvals, copy, price and export status are not changed by any eBay endpoint. A Depop-exported SKU may have an eBay draft; an item marked sold or out of stock is excluded.
 
 ## Owner-approved defaults
 
@@ -17,8 +17,8 @@ Price starts from the Catalogue's `YOUR PRICE`, removing currency formatting but
 
 ## Workflow and limits
 
-1. Import current inventory through the existing Studio inventory controls. The eBay page reads the saved `items.source`; it does not fetch a different spreadsheet or assume that a cached source is a live inventory feed.
-2. Select SKUs, then reuse the existing per-item photo selection or load matching Drive folders. eBay retains its own photo order. Duplicate folders and unsupported/too-many images receive actionable errors. The existing shared Drive delivery supports 1–8 photos; no image is silently dropped to fit that limit.
+1. Choose **Refresh Main Inventory** before each batch. The read-only Studio account reads the configured Catalogue’s Main Inventory A–N range. If the Sheets API returns 403, the worker tries the first tab via Drive CSV export and validates the inventory headers. A complete CSV upload is also available. Refresh creates an eBay-only table on first use and atomically replaces its single snapshot (1.8 MB limit). A failed refresh keeps the previous snapshot. Until first refresh the page uses saved Studio items. Refresh does not write back to Sheets, change Depop, or remove drafts. Rows without item names are ignored. Only SKUs present in the active snapshot appear. Unsure stock is flagged. Sold rows, including SOLD!, cannot be exported.
+2. Select SKUs, then reuse the existing per-item photo selection or load matching Drive folders. eBay retains its own photo order. Duplicate folders and unsupported/too-many images receive actionable errors. Choose Drive photos lets you pick 1–8 images from folders of up to 64 supported images. Files and originals are never removed. Check the selection for repeated views.
 3. Generate one listing per API request using `OPENAI_EBAY_MODEL`, falling back to the existing `OPENAI_MODEL`. No model change or secret is required. Calls use the existing Responses API and strict structured output. Normal generation reuses saved generated drafts; only the explicit replacement action regenerates. Saved source changes and photo changes produce review warnings. Separate analysis locks prevent concurrent eBay calls for a SKU. Revision checks prevent overwriting edits made during generation.
 4. Review/edit title, price, condition, category, body, condition notes, suggested specifics and gallery order. Title length is visible and warned above 80 characters; identifiers are not silently truncated. The generated copy is escaped into the historical CSV's branded HTML. The visual template is fixed; editable fields are text rather than executable HTML. Preview uses an iframe without script or same-origin sandbox permissions. Only the eBay page permits the template's inline styles and original hosted logo.
 5. Save or approve, advancing through the selected inventory. Approval is a review state and can be saved with missing fields. It does not publish. Unsaved edits are saved before navigation, generation, photo loading or export; a save error keeps the edited form intact.
@@ -27,7 +27,15 @@ Price starts from the Catalogue's `YOUR PRICE`, removing currency formatting but
 
 The supplied 11-column draft template has no item-specific, shipping, payment, return-policy or location fields. Suggested specifics remain editable review data, and **are not exported as extra untested columns**. Complete them in Seller Hub. A later category-specific template may automate those fields after a successful pilot.
 
-The pilot category menu covers men's sweatshirts/hoodies, jeans, hats, tees, casual button-downs, pants, jackets, sweaters and shorts. The model must have department and item evidence before selecting a menu value. Other departments, ambiguous categories and lots require manual category IDs; no separate lot layout was supplied. Do not treat the historical CSV's category assignments as a validated mapping for every SKU.
+## Inventory, copy and category review
+
+The v4 prompt uses the original AtlantaJake writing rules, seller grade corrections, SKU-isolated photo evidence and Depop’s seller title facts. Product-specific guidance prioritizes label codes, graphics, condition, measurements and construction. The model only receives relevant source fields. Price, storage, availability and contact details in administrative columns are excluded. Confirm the action in review when free text contradicts the label. Review flags and evidence stay out of buyer HTML.
+
+The US category list includes 76 choices. All 11 observed Main Inventory labels route through item and department rules. Shirts may include polos, button shirts or tees. Pants may include jeans or shorts. Accessories range from eyewear to luggage. Adult items default to Men’s per the owner unless there is contrary evidence. Unknown item types, unisex items without a neutral destination, lots and ambiguous jewelry need review. Non-apparel neutral categories use generic new or used codes with grade details in copy. Check eligibility in Seller Hub. Saved category overrides are retained. Category IDs are suggestions, not an online taxonomy lookup. The manual ID field is still supported.
+
+A December 17 offline check covered 1,074 named inventory records. 899 received provisional categories before photographs. Of 313 historical export SKUs, 228 matched the old ID, 41 had different suggestions and 44 needed further evidence. These are coverage counts, not accuracy or acceptance rates. The original generator JavaScript was unavailable. The project spec, master prompts, original CSV and HTML informed this revision.
+
+The tests mock Google and model responses. Before a large rollout, run a small cross-category generation and inspect the real output, photo order, condition, item specifics and Seller Hub import. See [Best Match](https://www.ebay.com/help/selling/listings/listing-tips/best-match-search-results?id=4166) and [item specifics](https://www.ebay.com/sellercenter/listings/item-specifics). The draft template does not transmit the suggested specifics. Copy them from review and complete the marketplace fields before publishing.
 
 ## Deployment
 
